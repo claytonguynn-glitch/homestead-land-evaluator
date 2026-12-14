@@ -195,6 +195,7 @@ L.control.scale({imperial:true,metric:false}).addTo(map);
 /* ---------- search ---------- */
 const TOWN=/^(City|Town|Village|Populated Place|Locality|Neighborhood|County|Subregion)$/i;
 const pin=L.layerGroup().addTo(map);
+map.on('dragstart',()=>$('#hits').classList.remove('on'));
 function flash(t,ms){status(t);clearTimeout(flash.t);flash.t=setTimeout(()=>status(''),ms||3500)}
 function goTo(x){ // x: Esri candidate
   const ll=[x.location.y,x.location.x],t=x.attributes?.Type||'',at=x.attributes?.Addr_type||'';pin.clearLayers();$('#hits').classList.remove('on');
@@ -266,7 +267,7 @@ map.on('click',e=>{
 });
 function readHouse(){return{w:+$('#hw').value||24,d:+$('#hd').value||32,rot:+$('#hr').value||0,c:house?.c}}
 ['#hw','#hd','#hr'].forEach(s=>$(s).addEventListener('input',()=>{if(house){house={...readHouse(),c:house.c};drawHouse()}}));
-function setPlot(p){plot=p;result=null;heatLyr.clearLayers();hitLyr.clearLayers();house={...readHouse(),c:centroid(p)};store.set('lpe-plot',plot);drawPlot();drawHouse();map.fitBounds(L.polygon(p).getBounds(),{padding:[30,30],maxZoom:18})}
+function setPlot(p){pin.clearLayers();plot=p;result=null;heatLyr.clearLayers();hitLyr.clearLayers();house={...readHouse(),c:centroid(p)};store.set('lpe-plot',plot);drawPlot();drawHouse();map.fitBounds(L.polygon(p).getBounds(),{padding:[30,30],maxZoom:18})}
 function drawPlot(){plotLyr.clearLayers();if(!plot){$('#plotInfo').textContent='No plot yet.';return}
   L.polygon(plot,{color:'#f2c14e',weight:3,fill:false,interactive:false}).addTo(plotLyr);
   const P=proj(plot[0]),xy=plot.map(P.to),a=area(xy);let per=0;xy.forEach((p,i)=>{const q=xy[(i+1)%xy.length];per+=Math.hypot(q[0]-p[0],q[1]-p[1])});
