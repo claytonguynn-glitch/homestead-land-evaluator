@@ -112,11 +112,21 @@ ol.top b{font-weight:700}
       <div class="row"><button class="go" id="bFind">Find and rank plots</button></div>
       <div id="lstMsg"></div>
       <ol class="top" id="top"></ol>
-      <details class="src"><summary>Listing source</summary>
+      <details class="src"><summary>Listing sources</summary>
         <p class="hint">For-sale listings come from <a href="https://www.rentcast.io/api" target="_blank" rel="noopener">RentCast</a>, which carries MLS land listings. Its free plan has 50 searches a month, and each "Find" uses one search. Repeat searches within a day reuse saved results. Paste your API key below. It stays saved in this browser only.</p>
         <label>RentCast API key<input id="rcKey" type="password" autocomplete="off" placeholder="Paste key"></label>
         <p class="hint" id="rcUse"></p>
-        <p class="hint">No key? Paste listings you found anywhere (LandWatch, Zillow, a realtor's email) as CSV with columns <code>lat,lon,acres,price,address,link</code>, and they'll be ranked the same way.</p>
+        <h3>Your own listings, free</h3>
+        <p class="hint">Found a lot on LandWatch, Zillow, Facebook or a roadside sign? Add it here. It's saved in this browser, and "Find and rank plots" ranks these when no RentCast key is set.</p>
+        <form id="addL" class="fields" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr))">
+          <label style="grid-column:1/-1">Address or "lat, lon"<input id="aAddr" required placeholder="123 Cedar Rd, Lebanon, TN"></label>
+          <label>Acres<input id="aAc" type="number" step="0.1" min="0.1"></label>
+          <label>Price $<input id="aPr" type="number" step="1000" min="0"></label>
+          <label style="grid-column:1/-1">Listing link<input id="aLink" type="url" placeholder="https://…"></label>
+          <button class="pine" type="submit">Add listing</button>
+        </form>
+        <ul class="saved" id="mine"></ul>
+        <p class="hint">Or paste several listings (LandWatch, Zillow, a realtor's email) as CSV with columns <code>lat,lon,acres,price,address,link</code>.</p>
         <textarea id="csv" rows="4" placeholder="lat,lon,acres,price,address,link"></textarea>
         <div class="row"><button id="bCsv">Rank pasted listings</button></div>
       </details>
@@ -498,14 +508,14 @@ drawCtr();
 const lmsg=(h,cls)=>{$('#lstMsg').innerHTML=h?`<div class="${cls||'caut'}">${h}</div>`:''};
 
 async function rentcast(){
-  const key=store.get('lpe-rckey','');if(!key){$('#forsale details.src').open=true;$('#rcKey').focus();throw new Error('Add a RentCast API key under "Listing source", or paste listings as CSV.')}
+  const key=store.get('lpe-rckey','');if(!key){$('#forsale details.src').open=true;$('#rcKey').focus();throw new Error('Add listings you found under "Listing sources", or a RentCast API key.')}
   const a=ACRES[+$('#aMin').value],b=ACRES[+$('#aMax').value],mp=+$('#maxP').value||0,r=+$('#rad').value;
   const q={latitude:ctr.ll[0].toFixed(5),longitude:ctr.ll[1].toFixed(5),radius:r,propertyType:'Land',status:'Active',lotSize:Math.round(a*43560)+':'+Math.round(b*43560),limit:500};
   if(mp)q.price='*:'+mp;
   const ck='lpe-rc:'+JSON.stringify(q),hit=store.get(ck,null);if(hit&&Date.now()-hit.t<864e5)return hit.d;
   let r1;try{r1=await fetch('https://api.rentcast.io/v1/listings/sale?'+new URLSearchParams(q),{headers:{'X-Api-Key':key,Accept:'application/json'}})}
   catch(e){throw new Error('The browser could not reach RentCast (it may block requests from web pages). Paste listings as CSV instead.')}
-  if(r1.status===401||r1.status===403)throw new Error('RentCast rejected the API key. Check it under "Listing source".');
+  if(r1.status===401||r1.status===403)throw new Error('RentCast rejected the API key. Check it under "Listing sources".');
   if(!r1.ok)throw new Error('RentCast answered with error '+r1.status+'.');
   const d=await r1.json();const m=new Date().toISOString().slice(0,7),u=store.get('lpe-rcuse',{m,n:0});store.set('lpe-rcuse',{m,n:(u.m===m?u.n:0)+1});useLine();
   const out=(Array.isArray(d)?d:[]).filter(x=>x.latitude&&x.longitude).map(x=>({ll:[x.latitude,x.longitude],acres:x.lotSize?x.lotSize/43560:null,price:x.price,addr:x.formattedAddress||[x.addressLine1,x.city,x.state].filter(Boolean).join(', '),days:x.daysOnMarket,agent:x.listingAgent?.name,phone:x.listingAgent?.phone,office:x.listingOffice?.name,mls:x.mlsNumber}));
@@ -579,7 +589,17 @@ async function rankList(list,label){
 $('#bFind').onclick=async()=>{
   if(!ctr){const c=map.getCenter();setCenter([c.lat,c.lng],'the map center')}
   lmsg('Getting listings…');
+  if(!store.get('lpe-rckey','')){const m=store.get('lpe-mine',[]);if(m.length){await rankList(m,'your saved listings');return}}
   try{const list=await rentcast();await rankList(list,'RentCast')}catch(e){lmsg(esc(e.message),'warn')}};
+function renderMine(){const m=store.get('lpe-mine',[]);$('#mine').innerHTML=m.map((x,i)=>`<li><span>${esc(x.addr)}<br><small class="hint">${x.acres?x.acres+' ac':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}</small></span><button type="button" data-d="${i}" aria-label="Remove ${esc(x.addr)}">✕</button></li>`).join('')}
+$('#mine').onclick=e=>{const d=e.target.dataset.d;if(d==null)return;const m=store.get('lpe-mine',[]);m.splice(+d,1);store.set('lpe-mine',m);renderMine()};
+$('#addL').addEventListener('submit',async e=>{e.preventDefault();const a=$('#aAddr').value.trim();if(!a)return;let ll=null;
+  const mm=a.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if(mm)ll=[+mm[1],+mm[2]];else{try{const c=await find({SingleLine:a});if(c[0])ll=[c[0].location.y,c[0].location.x]}catch(err){}}
+  if(!ll){lmsg('Could not find that address. Try adding the town and state, or paste coordinates.','warn');return}
+  const m=store.get('lpe-mine',[]);m.unshift({ll,addr:a,acres:+$('#aAc').value||null,price:+$('#aPr').value||null,link:/^https?:\/\//.test($('#aLink').value)?$('#aLink').value:''});store.set('lpe-mine',m);
+  ['#aAddr','#aAc','#aPr','#aLink'].forEach(s=>$(s).value='');renderMine();lmsg('Added. Press "Find and rank plots" to rank your saved listings.','good')});
+renderMine();
 $('#bCsv').onclick=async()=>{const list=parseCsv($('#csv').value);if(!list.length){lmsg('No rows with lat and lon found in the pasted text.','warn');return}
   if(!ctr){const c=map.getCenter();setCenter([c.lat,c.lng],'the map center')}await rankList(list,'your list')};
 
