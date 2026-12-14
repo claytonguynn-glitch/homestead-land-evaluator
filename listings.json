@@ -1,14 +1,16 @@
 {
   "updated": "2026-12-14",
-  "search": "Land for sale within about 15 miles of Lebanon, TN, 3 to 5.5 acres",
+  "search": "Land for sale within about 15 miles of Franklin, NC (Macon County)",
   "note": "Collected by Claude from public listing pages found through web search. Prices and status change; check the link before acting.",
   "listings": [
-    {"addr":"175 Bettis Rd, Lebanon, TN 37090","lat":36.1457,"lon":-86.4033,"acres":5.01,"price":670000,"status":"Active","link":"https://www.landsearch.com/properties/175-bettis-rd-lebanon-tn-37090/5725924"},
-    {"addr":"Canoe Branch Rd, Lebanon, TN 37087","lat":36.3216,"lon":-86.2812,"acres":5.01,"price":225000,"status":"Active","link":"https://www.landsearch.com/properties/canoe-branch-rd-lebanon-tn-37087/5704011"},
-    {"addr":"1400 Alsup Mill Ln, Lebanon, TN 37090","lat":36.0196,"lon":-86.3444,"acres":5.08,"price":275000,"status":"Pending","link":"https://www.landsearch.com/properties/1400-alsup-mill-ln-lebanon-tn-37090/5645419"},
-    {"addr":"1733 Belotes Ferry Road, Lebanon, TN 37087","acres":3.79,"status":"Listed","link":"https://www.acrevalue.com/land-for-sale-near-me/1733-belotes-ferry-road-lebanon-tn-37087/9ad51289-024e-45df-a9c7-1f88e4ce0f97/"},
-    {"addr":"5398 Woods Edge Drive, Lebanon, TN 37090","acres":3.85,"status":"Listed","link":"https://www.acrevalue.com/land-for-sale-near-me/5398-woods-edge-drive-lebanon-tn-37090/87df1feb-461d-4e2b-8673-9d2782674b96"},
-    {"addr":"930 Eastover Rd, Lebanon, TN 37090","acres":5.02,"status":"Listed","link":"https://www.acrevalue.com/land-for-sale-near-me/930-eastover-rd-lebanon-tn-37090/b3c9b507-d875-421f-a553-9df6617a1087"},
-    {"addr":"840 Eastover Rd, Lebanon, TN 37090","acres":5.07,"status":"Listed","link":"https://www.acrevalue.com/land-for-sale-near-me/840-eastover-rd-lebanon-tn-37090/cfb730a1-5433-4d70-9dc8-ca471d1f4612/"}
+    {"addr":"Willow Pond Lots 1-2, Franklin, NC 28734","lat":35.2178,"lon":-83.4358,"acres":5,"price":60000,"status":"Active","link":"https://www.landsearch.com/properties/franklin-nc-28734/5683126"},
+    {"addr":"Little Fawn Lot 13, Buckhead Estates, Franklin, NC 28734","lat":35.2376,"lon":-83.4467,"acres":3.1,"price":75000,"status":"Active","link":"https://www.landsearch.com/properties/franklin-nc-28734/5107389"},
+    {"addr":"25-26 Cliff View Dr, Franklin, NC 28734","lat":35.074,"lon":-83.3211,"acres":9.09,"price":100000,"status":"Active","link":"https://www.landsearch.com/properties/franklin-nc-28734/5709255"},
+    {"addr":"Sylva Rd, Franklin, NC 28734","lat":35.1865,"lon":-83.3589,"acres":8.12,"price":225000,"status":"Active","link":"https://www.landsearch.com/properties/sylva-rd-franklin-nc-28734/5549126"},
+    {"addr":"Jonquil Woods Rd, Franklin, NC 28734","acres":3.15,"price":89900,"status":"Active","link":"https://www.landsearch.com/properties/franklin-nc-28734/4481622"},
+    {"addr":"Christy Dr, Franklin, NC 28734","acres":2.12,"price":59000,"status":"Active","link":"https://www.landsearch.com/properties/franklin-nc-28734/4481622"},
+    {"addr":"Carson Cove Rd, Franklin, NC 28734","acres":33.3,"price":249000,"status":"Active","link":"https://www.landsearch.com/properties/franklin-nc-28734/4481622"},
+    {"addr":"Stonebrook Farm Lot 2, Franklin, NC 28734","lat":35.2057,"lon":-83.3502,"acres":1.28,"price":64900,"status":"Active","link":"https://www.landsearch.com/properties/franklin-nc-28734/5545270"},
+    {"addr":"138 Turkey Hollow Rd, Franklin, NC 28734","lat":35.1575,"lon":-83.3626,"acres":38.04,"price":849000,"status":"Active","link":"https://www.landsearch.com/properties/138-turkey-hollow-rd-franklin-nc-28734/5324020"}
   ]
 }
