@@ -110,6 +110,7 @@ ol.top b{font-weight:700}
       <div class="dual"><label>Acres from <b id="aMinV">3</b><input id="aMin" type="range" min="0" max="14" value="3"></label><label>to <b id="aMaxV">5</b><input id="aMax" type="range" min="0" max="14" value="5"></label></div>
       <label>Max price, optional<input id="maxP" type="number" min="0" step="5000" placeholder="Any price"></label>
       <div class="row"><button class="go" id="bFind">Find and rank plots</button></div>
+      <p class="hint" id="foundInfo"></p>
       <div id="lstMsg"></div>
       <ol class="top" id="top"></ol>
       <details class="src"><summary>Listing sources</summary>
@@ -563,7 +564,7 @@ function drawListings(){lstLyr.clearLayers();
   listings.forEach((x,i)=>{const m=L.marker(x.ll,{icon:L.divIcon({className:'',html:`<div class="lmark" style="background:${scoreCol(x.score)};width:26px;height:26px;line-height:22px">${x.score??'?'}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).addTo(lstLyr);
     m.bindTooltip(`${x.score??'–'} · ${x.acres?x.acres.toFixed(1)+' ac':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}`);m.on('click',()=>openListing(i))});
   const top=listings.filter(x=>x.score!=null).sort((a,b)=>b.score-a.score).slice(0,10);
-  $('#top').innerHTML=top.map(x=>{const i=listings.indexOf(x);return`<li tabindex="0" data-i="${i}"><span class="pill ${x.score<55?'bad':x.score<75?'md':''}">${x.score}</span><span><b>${x.acres?x.acres.toFixed(1)+' ac':'? ac'}${x.price?' · $'+Math.round(x.price).toLocaleString():''}</b>${x.price&&x.acres?' <span class="hint">($'+Math.round(x.price/x.acres).toLocaleString()+'/ac)</span>':''}<br>${esc(x.addr||x.ll.map(v=>v.toFixed(4)).join(', '))}</span><small>${esc(why(x))}</small></li>`}).join('');
+  $('#top').innerHTML=top.map(x=>{const i=listings.indexOf(x);return`<li tabindex="0" data-i="${i}"><span class="pill ${x.score<55?'bad':x.score<75?'md':''}">${x.score}</span><span><b>${x.acres?x.acres.toFixed(1)+' ac':'? ac'}${x.price?' · $'+Math.round(x.price).toLocaleString():''}</b>${x.price&&x.acres?' <span class="hint">($'+Math.round(x.price/x.acres).toLocaleString()+'/ac)</span>':''}<br>${esc(x.addr||x.ll.map(v=>v.toFixed(4)).join(', '))}${x.status&&x.status!=='Active'&&x.status!=='Listed'?' <b>('+esc(x.status.toLowerCase())+')</b>':''}</span><small>${esc(why(x))}</small></li>`}).join('');
 }
 $('#top').onclick=e=>{const li=e.target.closest('li[data-i]');if(li)openListing(+li.dataset.i)};
 $('#top').onkeydown=e=>{if(e.key==='Enter')$('#top').onclick(e)};
@@ -589,7 +590,7 @@ async function rankList(list,label){
 $('#bFind').onclick=async()=>{
   if(!ctr){const c=map.getCenter();setCenter([c.lat,c.lng],'the map center')}
   lmsg('Getting listings…');
-  if(!store.get('lpe-rckey','')){const m=store.get('lpe-mine',[]);if(m.length){await rankList(m,'your saved listings');return}}
+  if(!store.get('lpe-rckey','')){const m=store.get('lpe-mine',[]).concat(found);if(m.length){await rankList(m,found.length?'listings Claude found and your saved ones':'your saved listings');return}}
   try{const list=await rentcast();await rankList(list,'RentCast')}catch(e){lmsg(esc(e.message),'warn')}};
 function renderMine(){const m=store.get('lpe-mine',[]);$('#mine').innerHTML=m.map((x,i)=>`<li><span>${esc(x.addr)}<br><small class="hint">${x.acres?x.acres+' ac':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}</small></span><button type="button" data-d="${i}" aria-label="Remove ${esc(x.addr)}">✕</button></li>`).join('')}
 $('#mine').onclick=e=>{const d=e.target.dataset.d;if(d==null)return;const m=store.get('lpe-mine',[]);m.splice(+d,1);store.set('lpe-mine',m);renderMine()};
@@ -600,6 +601,13 @@ $('#addL').addEventListener('submit',async e=>{e.preventDefault();const a=$('#aA
   const m=store.get('lpe-mine',[]);m.unshift({ll,addr:a,acres:+$('#aAc').value||null,price:+$('#aPr').value||null,link:/^https?:\/\//.test($('#aLink').value)?$('#aLink').value:''});store.set('lpe-mine',m);
   ['#aAddr','#aAc','#aPr','#aLink'].forEach(s=>$(s).value='');renderMine();lmsg('Added. Press "Find and rank plots" to rank your saved listings.','good')});
 renderMine();
+let found=[];
+(async()=>{try{const r=await fetch('listings.json',{cache:'no-cache'});if(!r.ok)return;const j=await r.json();const geo=store.get('lpe-geo',{});
+  const out=[];for(const x of (j.listings||[])){let ll=isFinite(x.lat)&&isFinite(x.lon)?[+x.lat,+x.lon]:geo[x.addr];
+    if(!ll&&x.addr){try{const c=await find({SingleLine:x.addr});if(c[0]&&c[0].score>=90){ll=[c[0].location.y,c[0].location.x];geo[x.addr]=ll}}catch(e){}}
+    if(ll)out.push({ll,addr:String(x.addr||''),acres:+x.acres||null,price:+x.price||null,link:/^https?:\/\//.test(x.link||'')?x.link:'',status:String(x.status||'')})}
+  store.set('lpe-geo',geo);found=out;
+  $('#foundInfo').textContent=out.length?`${out.length} listings found by Claude (${j.search||''}, updated ${j.updated||''}) are included when you press Find.`:''}catch(e){}})();
 $('#bCsv').onclick=async()=>{const list=parseCsv($('#csv').value);if(!list.length){lmsg('No rows with lat and lon found in the pasted text.','warn');return}
   if(!ctr){const c=map.getCenter();setCenter([c.lat,c.lng],'the map center')}await rankList(list,'your list')};
 
