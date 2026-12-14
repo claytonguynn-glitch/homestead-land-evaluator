@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homestead land plot evaluator</title>
+<meta name="claude:search" content="A map tool for testing real land plots for a small homestead build. People search a place, draw a plot on satellite imagery, place the house footprint, and the page pulls free public data on lidar elevation and slope, flood zones, wetlands and soil septic ratings, then scores how well the plot fits. Pine green and lumber yellow, like a builder's job binder.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0d1713);--ink:light-dark(#14201a,#e9efe9);--mute:light-dark(#5b6a61,#9fb0a5);
+--pine:light-dark(#173b2c,#12261d);--pine2:light-dark(#22513d,#1b3a2c);--onpine:#f3f6f1;
+--lum:#f2c14e;--lumsoft:light-dark(#fdf1d3,#2e2716);--flag:#e4572e;--flagsoft:light-dark(#fde4dc,#3a1d14);
+--ok:light-dark(#22513d,#7cc69a);--line:light-dark(#dfe5e0,#26352d);--card:light-dark(#f5f7f4,#14211b);--field:light-dark(#ffffff,#0f1a15)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;display:flex;flex-direction:column}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(26px,3.4vw,36px);font-weight:800}
+h2{font-size:26px;font-weight:800;margin:0 0 6px}
+h3{font-size:20px;font-weight:700;margin:18px 0 6px}
+header{background:var(--pine);color:var(--onpine);padding:12px clamp(12px,2vw,24px);display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+header p{margin:0;color:#c9d6cd;font-size:15px;flex:1 1 300px}
+#search{display:flex;gap:6px;flex:1 1 360px;max-width:520px;position:relative}
+#search input{flex:1}
+#hits{position:absolute;top:48px;left:0;right:0;z-index:1000;background:var(--bg);color:var(--ink);border-radius:6px;box-shadow:0 10px 30px rgba(0,0,0,.3);list-style:none;margin:0;padding:4px 0;display:none}
+#hits.on{display:block}#hits li{padding:8px 12px;cursor:pointer;font-size:15px}#hits li:hover,#hits li:focus{background:var(--card)}
+.app{flex:1;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(340px,1fr);min-height:0}
+#map{min-height:420px;height:100%}
+aside{overflow:auto;border-left:1px solid var(--line);padding:16px clamp(12px,2vw,22px) 40px}
+@media(max-width:860px){body{display:block}.app{display:block}#map{height:62vh}aside{border:0}}
+button{font:inherit;font-weight:600;min-height:44px;padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.go{background:var(--flag);border-color:var(--flag);color:#fff}
+button.pine{background:var(--pine2);border-color:var(--pine2);color:#fff}
+button[aria-pressed=true]{background:var(--lum);border-color:var(--lum);color:#1d1a0e}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--flag);outline-offset:1px}
+input,select{font:inherit;font-size:16px;min-height:44px;padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:var(--field);color:var(--ink);width:100%}
+label{display:block;font-size:14px;font-weight:600;color:var(--mute)}
+label input,label select{margin-top:3px;color:var(--ink);font-weight:400}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,92px),1fr));gap:10px;margin:8px 0}
+.step{border-bottom:1px solid var(--line);padding:4px 0 14px;margin-bottom:12px}
+.step h2 small{font-size:16px;color:var(--mute);font-family:Barlow;font-weight:600;margin-left:6px}
+.hint{font-size:14px;color:var(--mute);margin:4px 0}
+.score{display:flex;gap:16px;align-items:center;background:var(--pine);color:var(--onpine);border-radius:8px;padding:16px;margin:8px 0 12px}
+.score b{font-family:"Barlow Condensed";font-size:64px;line-height:.9;color:var(--lum)}
+.score.bad{background:var(--flag)}.score.bad b{color:#fff}
+.score p{margin:2px 0 0;color:#dfe8e2;font-size:15px}
+.score strong{font-family:"Barlow Condensed";font-size:26px;display:block;line-height:1.05}
+.f{display:grid;grid-template-columns:8.5em minmax(0,1fr) 3.4em;gap:8px;align-items:center;font-size:15px;margin:5px 0}
+.f .tr{height:12px;background:var(--line);border-radius:3px;overflow:hidden}.f .tr i{display:block;height:100%;background:var(--pine2)}
+.f .tr i.lo{background:var(--flag)}.f .tr i.md{background:var(--lum)}
+.f .v{text-align:right;font-variant-numeric:tabular-nums}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:10px;margin:8px 0}
+.kv div{background:var(--card);border-radius:6px;padding:8px 10px}
+.kv span{display:block;font-size:13px;color:var(--mute)}
+.kv b{font-family:"Barlow Condensed";font-size:24px;line-height:1.1}
+.warn{background:var(--flagsoft);color:var(--flag);padding:8px 10px;border-radius:6px;font-weight:600;font-size:15px;margin:6px 0}
+.good{background:var(--card);border-left:4px solid var(--pine2);padding:8px 10px;border-radius:4px;font-size:15px;margin:6px 0}
+.caut{background:var(--lumsoft);padding:8px 10px;border-radius:6px;font-size:15px;margin:6px 0}
+ul.src{list-style:none;padding:0;margin:6px 0;font-size:14px}ul.src li{padding:3px 0}
+.ok{color:var(--ok);font-weight:700}.bad{color:var(--flag);font-weight:700}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:6px 6px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:600}
+.saved li{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.saved{list-style:none;padding:0;margin:0}.saved li span{flex:1}
+.pill{display:inline-block;min-width:2.6em;text-align:center;padding:2px 8px;border-radius:12px;font-weight:700;background:var(--pine2);color:#fff}
+.pill.bad{background:var(--flag)}.pill.md{background:var(--lum);color:#1d1a0e}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--mute);margin:6px 0}.legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+#status{position:absolute;z-index:900;left:50%;transform:translateX(-50%);top:10px;background:var(--ink);color:var(--bg);padding:6px 14px;border-radius:20px;font-size:14px;display:none;pointer-events:none}
+#status.on{display:block}
+.mapwrap{position:relative;min-height:0}
+#tip{position:absolute;z-index:800;left:10px;bottom:24px;max-width:calc(100% - 20px);background:var(--pine);color:var(--onpine);padding:6px 6px 6px 12px;border-radius:8px;font-size:14px;display:flex;gap:8px;align-items:center}#tip button{min-height:32px;padding:2px 10px;background:transparent;color:inherit;border-color:rgba(255,255,255,.3)}
+.leaflet-container{font:14px Barlow,sans-serif}
+a{color:inherit}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Land plot evaluator</h1>
+  <p>Draw a real plot on the map and check its lidar terrain, flood zones, wetlands and soils against the build.</p>
+  <form id="search" autocomplete="off">
+    <input id="q" type="search" placeholder="Lebanon, TN · an address · 36.12, -86.55" aria-label="Find a place">
+    <button class="pine" type="submit">Find</button>
+    <ul id="hits" role="listbox"></ul>
+  </form>
+</header>
+<div class="app">
+  <div class="mapwrap"><div id="map" aria-label="Map"></div><div id="status"></div><div id="tip">Drag to move · scroll or pinch to zoom · nothing is picked until you press <b>Outline plot</b> <button id="tipx" aria-label="Hide tip">✕</button></div></div>
+  <aside>
+    <div class="step">
+      <h2>1 · Mark the plot</h2>
+      <p class="hint">Zoom in on the land. Outline it corner by corner, or drop a square of a set size. Parcel lines aren't in free national data, so trace from the listing or the county GIS map.</p>
+      <div class="row">
+        <button id="bDraw" aria-pressed="false">Outline plot</button>
+        <button id="bFinish" disabled>Finish outline</button>
+      </div>
+      <div class="row">
+        <button id="bSquare" aria-pressed="false">Drop a square</button>
+        <label style="flex:1 1 120px">Acres<input id="acres" type="number" min="0.25" step="0.25" value="5"></label>
+      </div>
+      <p class="hint" id="plotInfo">No plot yet.</p>
+    </div>
+    <div class="step">
+      <h2>2 · Place the house <small>footprint</small></h2>
+      <div class="fields">
+        <label>Width ft<input id="hw" type="number" min="8" value="24"></label>
+        <label>Depth ft<input id="hd" type="number" min="8" value="32"></label>
+        <label>Turn °<input id="hr" type="number" step="5" value="0"></label>
+        <label>Setback ft<input id="sb" type="number" min="0" value="25"></label>
+      </div>
+      <div class="row">
+        <button id="bHouse" aria-pressed="false">Click to place</button>
+        <button id="bBest" disabled>Find flattest spot</button>
+      </div>
+      <p class="hint">Room to grow: size the footprint for the finished house, not just phase one. Need for septic field, well and garden is set below.</p>
+      <label>Usable land you need, acres<input id="need" type="number" min="0.25" step="0.25" value="1.5"></label>
+    </div>
+    <div class="step">
+      <h2>3 · Check the land</h2>
+      <div class="row"><button class="go" id="bRun" disabled>Evaluate this plot</button><button id="bSave" disabled>Save plot</button></div>
+      <div id="report"><p class="hint">Results show here: terrain from USGS 3DEP lidar, FEMA flood zones, USFWS wetlands, and NRCS soil ratings for septic and foundations.</p></div>
+    </div>
+    <div class="step">
+      <h2>Saved plots</h2>
+      <ul class="saved" id="saved"></ul>
+    </div>
+    <p class="hint">Data: USGS 3DEP and The National Map, FEMA NFHL (via Esri Living Atlas), USFWS National Wetlands Inventory, USDA NRCS Soil Data Access, Esri World Imagery and geocoder, OpenStreetMap. This is a screening tool, not a survey, perc test or flood determination.</p>
+  </aside>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+{
+const FT=3.28084, M2AC=1/4046.86;
+const EP='https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer';
+const FLOOD='https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_Flood_Hazard_Reduced_Set_gdb/FeatureServer/0';
+const NWI='https://fwspublicservices.wim.usgs.gov/wetlandsmapservice/rest/services/Wetlands/MapServer';
+const SDA='https://SDMDataAccess.sc.egov.usda.gov/Tabular/post.rest';
+const GEO='https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const status=(t)=>{const s=$('#status');s.textContent=t||'';s.classList.toggle('on',!!t)};
+
+/* ---------- map ---------- */
+const view=store.get('lpe-view',{c:[38.5,-92],z:5});
+const map=L.map('map',{preferCanvas:true}).setView(view.c,view.z);
+map.on('moveend',()=>store.set('lpe-view',{c:[map.getCenter().lat,map.getCenter().lng],z:map.getZoom()}));
+const bases={
+ 'Satellite':L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:21,maxNativeZoom:19,attribution:'Imagery © Esri, Maxar, Earthstar Geographics'}),
+ 'USGS imagery':L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}',{maxZoom:21,maxNativeZoom:16,attribution:'USGS The National Map'}),
+ 'USGS topo':L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}',{maxZoom:21,maxNativeZoom:16,attribution:'USGS The National Map'}),
+ 'Street map':L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:21,maxNativeZoom:19,attribution:'© OpenStreetMap contributors'})
+};
+bases['Satellite'].addTo(map);
+const roads=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',{maxZoom:21,maxNativeZoom:19,opacity:.8});
+const labels=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:21,maxNativeZoom:19});
+roads.addTo(map);labels.addTo(map);
+
+// server-rendered overlays redrawn for the current view
+function dyn(urlFor,opacity){
+  const blank='data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+  const ov=L.imageOverlay(blank,map.getBounds(),{opacity,interactive:false});
+  const upd=()=>{const b=map.getBounds(),s=map.getSize(),a=L.CRS.EPSG3857.project(b.getSouthWest()),c=L.CRS.EPSG3857.project(b.getNorthEast());
+    const img=new Image();img.onload=()=>{ov.setUrl(img.src);ov.setBounds(b)};img.src=urlFor([a.x,a.y,c.x,c.y].join(','),s.x+','+s.y)};
+  ov.on('add',()=>{upd();map.on('moveend',upd)});ov.on('remove',()=>map.off('moveend',upd));
+  return ov;
+}
+const dem=(rule,fmt)=>(bbox,size)=>EP+'/exportImage?'+new URLSearchParams({bbox,bboxSR:3857,imageSR:3857,size,format:fmt||'jpgpng',renderingRule:JSON.stringify({rasterFunction:rule}),f:'image'});
+const overlays={
+ 'Roads':roads,'Place names':labels,
+ 'Lidar hillshade':dyn(dem('Hillshade Multidirectional'),.6),
+ 'Slope map':dyn(dem('Slope Map'),.55),
+ '5 ft contours':dyn(dem('Preset 5ft Contour Interval','png'),.9),
+ 'Wetlands (NWI)':dyn((bbox,size)=>NWI+'/export?'+new URLSearchParams({bbox,bboxSR:3857,imageSR:3857,size,format:'png32',transparent:true,layers:'show:0',f:'image'}),.7),
+ 'Soil map units':L.tileLayer.wms('https://SDMDataAccess.sc.egov.usda.gov/Spatial/SDM.wms',{layers:'mapunitpoly',format:'image/png',transparent:true,version:'1.1.1',minZoom:13,maxZoom:21}),
+};
+// flood zones drawn from FEMA polygons in view
+const floodLyr=L.geoJSON(null,{interactive:false,style:f=>{const s=f.properties.esri_symbology||'';const fw=/Floodway/i.test(s),hi=f.properties.SFHA_TF==='T';return{color:fw?'#b3261e':hi?'#1f6feb':'#e8a33d',weight:1,fillOpacity:fw?.45:hi?.35:.25}}});
+overlays['Flood zones (FEMA)']=floodLyr;
+let floodT=0;
+async function loadFlood(){
+  if(!map.hasLayer(floodLyr))return;
+  if(map.getZoom()<13){floodLyr.clearLayers();status('Zoom in to see flood zones');setTimeout(()=>status(''),1800);return}
+  const b=map.getBounds(),id=++floodT;
+  try{const r=await fetch(FLOOD+'/query?'+new URLSearchParams({geometry:[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()].join(','),geometryType:'esriGeometryEnvelope',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'FLD_ZONE,ZONE_SUBTY,SFHA_TF,esri_symbology',outSR:4326,maxAllowableOffset:(b.getEast()-b.getWest())/1500,returnGeometry:true,f:'geojson'}));
+    const j=await r.json();if(id!==floodT)return;floodLyr.clearLayers();floodLyr.addData(j)}catch(e){status('Flood layer did not load');setTimeout(()=>status(''),2500)}
+}
+floodLyr.on('add',()=>{loadFlood();map.on('moveend',loadFlood)});floodLyr.on('remove',()=>map.off('moveend',loadFlood));
+L.control.layers(bases,overlays,{collapsed:true}).addTo(map);
+L.control.scale({imperial:true,metric:false}).addTo(map);
+
+/* ---------- search ---------- */
+const TOWN=/^(City|Town|Village|Populated Place|Locality|Neighborhood|County|Subregion)$/i;
+const pin=L.layerGroup().addTo(map);
+function flash(t,ms){status(t);clearTimeout(flash.t);flash.t=setTimeout(()=>status(''),ms||3500)}
+function goTo(x){ // x: Esri candidate
+  const ll=[x.location.y,x.location.x],t=x.attributes?.Type||'',at=x.attributes?.Addr_type||'';pin.clearLayers();$('#hits').classList.remove('on');
+  if(TOWN.test(t)||/Locality|Postal/i.test(at)){map.setView(ll,13);flash('Drag the map to look around '+x.address.split(',')[0]+'. Press "Outline plot" when you find land.',5000)}
+  else if(/Region|State|Country/i.test(at)){const e=x.extent;map.fitBounds([[e.ymin,e.xmin],[e.ymax,e.xmax]])}
+  else{map.setView(ll,17);L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#e4572e',fillOpacity:1,interactive:false}).addTo(pin)}
+}
+async function find(params){const r=await fetch(GEO+'/findAddressCandidates?'+new URLSearchParams({countryCode:'USA',maxLocations:6,outFields:'Type,Addr_type,Region',f:'json',...params}));return(await r.json()).candidates||[]}
+function showHits(items,onPick){const h=$('#hits');h.innerHTML=items.length?items.map((x,i)=>`<li tabindex="0" role="option" data-i="${i}">${esc(x)}</li>`).join(''):'<li>No match. Try “town, state”.</li>';h.classList.add('on');
+  h.onclick=ev=>{const li=ev.target.closest('li[data-i]');if(li)onPick(+li.dataset.i)};h.onkeydown=ev=>{if(ev.key==='Enter')h.onclick(ev)}}
+let sugT=0,sugId=0;
+$('#q').addEventListener('input',()=>{clearTimeout(sugT);const q=$('#q').value.trim();if(q.length<3||/^-?\d/.test(q)){$('#hits').classList.remove('on');return}
+  sugT=setTimeout(async()=>{const id=++sugId;try{const r=await fetch(GEO+'/suggest?'+new URLSearchParams({text:q,countryCode:'USA',maxSuggestions:6,f:'json'}));const j=(await r.json()).suggestions||[];if(id!==sugId)return;
+    if(!j.length)return;showHits(j.map(x=>x.text),async i=>{$('#q').value=j[i].text;const c=await find({SingleLine:j[i].text,magicKey:j[i].magicKey});if(c[0])goTo(c[0])})}catch(e){}},250)});
+$('#q').addEventListener('keydown',e=>{if(e.key==='ArrowDown'){const li=$('#hits li[data-i]');if(li){e.preventDefault();li.focus()}}});
+$('#hits').addEventListener('keydown',e=>{const li=e.target.closest('li');if(!li)return;if(e.key==='ArrowDown'&&li.nextElementSibling){e.preventDefault();li.nextElementSibling.focus()}if(e.key==='ArrowUp'){e.preventDefault();(li.previousElementSibling||$('#q')).focus()}});
+$('#search').addEventListener('submit',async e=>{
+  e.preventDefault();clearTimeout(sugT);sugId++;const q=$('#q').value.trim();if(!q)return;
+  const m=q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if(m){goTo({location:{y:+m[1],x:+m[2]},address:q});return}
+  status('Searching…');
+  try{
+    // "town, state" -> look for a place first, then anything
+    let c=/^[^,\d]+,\s*[A-Za-z .]{2,}$/.test(q)?await find({SingleLine:q,category:'City,Populated Place'}):[];
+    if(!c.length)c=await find({SingleLine:q});
+    status('');
+    if(!c.length){showHits([],()=>{});return}
+    goTo(c[0]);
+    const alts=c.filter((x,i)=>i&&Math.hypot(x.location.x-c[0].location.x,x.location.y-c[0].location.y)>.05);
+    if(alts.length){showHits(['Did you mean another one?'].concat(alts.map(x=>x.address+(x.attributes?.Type?' ('+x.attributes.Type.toLowerCase()+')':''))),i=>{if(i)goTo(alts[i-1])});$('#hits li').removeAttribute('tabindex')}
+  }catch(err){flash('Search failed. Check your internet, or paste coordinates.')}
+});
+document.addEventListener('click',e=>{if(!e.target.closest('#search'))$('#hits').classList.remove('on')});
+
+/* ---------- geometry ---------- */
+function proj(o){const ky=111320,kx=111320*Math.cos(o[0]*Math.PI/180);return{to:p=>[(p[1]-o[1])*kx,(p[0]-o[0])*ky],from:(x,y)=>[o[0]+y/ky,o[1]+x/kx]}}
+function inPoly(x,y,ring){let c=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const[xi,yi]=ring[i],[xj,yj]=ring[j];if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)c=!c}return c}
+function inRings(x,y,rings){let c=false;for(const r of rings)if(inPoly(x,y,r))c=!c;return c}
+function area(xy){let a=0;for(let i=0,j=xy.length-1;i<xy.length;j=i++)a+=(xy[j][0]+xy[i][0])*(xy[j][1]-xy[i][1]);return Math.abs(a/2)}
+function centroid(poly){const P=proj(poly[0]),xy=poly.map(P.to);let x=0,y=0;xy.forEach(p=>{x+=p[0];y+=p[1]});return P.from(x/xy.length,y/xy.length)}
+function distToEdge(x,y,ring){let d=1e9;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const[ax,ay]=ring[j],[bx,by]=ring[i],dx=bx-ax,dy=by-ay,t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy||1)));d=Math.min(d,Math.hypot(x-ax-t*dx,y-ay-t*dy))}return d}
+function houseCorners(h,P){ // returns xy corners in metres
+  const [cx,cy]=P.to(h.c),w=h.w/FT/2,d=h.d/FT/2,a=h.rot*Math.PI/180,co=Math.cos(a),si=Math.sin(a);
+  return[[-w,-d],[w,-d],[w,d],[-w,d]].map(([x,y])=>[cx+x*co-y*si,cy+x*si+y*co]);
+}
+function houseSamples(h,P,n){const[cx,cy]=P.to(h.c),w=h.w/FT,d=h.d/FT,a=h.rot*Math.PI/180,co=Math.cos(a),si=Math.sin(a),out=[];
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const x=(i/(n-1)-.5)*w,y=(j/(n-1)-.5)*d;out.push([cx+x*co-y*si,cy+x*si+y*co])}return out}
+
+/* ---------- state + drawing ---------- */
+let plot=store.get('lpe-plot',null),house=store.get('lpe-house',null),mode='',draft=[],result=null;
+const plotLyr=L.layerGroup().addTo(map),houseLyr=L.layerGroup().addTo(map),draftLyr=L.layerGroup().addTo(map),heatLyr=L.layerGroup().addTo(map),hitLyr=L.layerGroup().addTo(map);
+function setMode(m){mode=mode===m?'':m;['bDraw','bSquare','bHouse'].forEach(id=>$('#'+id).setAttribute('aria-pressed',String(({bDraw:'draw',bSquare:'square',bHouse:'house'})[id]===mode)));
+  map.getContainer().style.cursor=mode?'crosshair':'';if(mode!=='draw'){draft=[];draftLyr.clearLayers()}$('#bFinish').disabled=mode!=='draw';
+  status(({draw:'Click each corner, then Finish (or click the first corner)',square:'Click the middle of the plot',house:'Click where the house goes'})[mode]||'')}
+$('#bDraw').onclick=()=>setMode('draw');$('#bSquare').onclick=()=>setMode('square');$('#bHouse').onclick=()=>{if(plot)setMode('house')};
+$('#bFinish').onclick=()=>finishDraft();
+$('#tipx').onclick=()=>{$('#tip').remove();store.set('lpe-tip',1)};if(store.get('lpe-tip',0))$('#tip').remove();
+document.addEventListener('keydown',e=>{if(mode==='draw'&&e.key==='Enter')finishDraft();if(e.key==='Escape'&&mode)setMode(mode)});
+function finishDraft(){if(draft.length<3){status('Need at least 3 corners');return}setPlot(draft.slice());setMode('draw')}
+map.on('click',e=>{
+  const ll=[e.latlng.lat,e.latlng.lng];
+  if(mode==='draw'){
+    if(draft.length>2){const p0=map.latLngToContainerPoint(draft[0]);if(p0.distanceTo(e.containerPoint)<14){finishDraft();return}}
+    draft.push(ll);draftLyr.clearLayers();L.polyline(draft,{color:'#f2c14e',weight:3,dashArray:'6 6'}).addTo(draftLyr);draft.forEach((p,i)=>L.circleMarker(p,{radius:i?4:7,color:'#f2c14e',fillOpacity:1}).addTo(draftLyr));
+  }else if(mode==='square'){
+    const ac=Math.max(.1,+$('#acres').value||5),half=Math.sqrt(ac/M2AC)/2,P=proj(ll);
+    setPlot([[-half,-half],[half,-half],[half,half],[-half,half]].map(([x,y])=>P.from(x,y)));setMode('square');
+  }else if(mode==='house'){house={...readHouse(),c:ll};drawHouse();setMode('house')}
+});
+function readHouse(){return{w:+$('#hw').value||24,d:+$('#hd').value||32,rot:+$('#hr').value||0,c:house?.c}}
+['#hw','#hd','#hr'].forEach(s=>$(s).addEventListener('input',()=>{if(house){house={...readHouse(),c:house.c};drawHouse()}}));
+function setPlot(p){plot=p;result=null;heatLyr.clearLayers();hitLyr.clearLayers();house={...readHouse(),c:centroid(p)};store.set('lpe-plot',plot);drawPlot();drawHouse();map.fitBounds(L.polygon(p).getBounds(),{padding:[30,30],maxZoom:18})}
+function drawPlot(){plotLyr.clearLayers();if(!plot){$('#plotInfo').textContent='No plot yet.';return}
+  L.polygon(plot,{color:'#f2c14e',weight:3,fill:false,interactive:false}).addTo(plotLyr);
+  const P=proj(plot[0]),xy=plot.map(P.to),a=area(xy);let per=0;xy.forEach((p,i)=>{const q=xy[(i+1)%xy.length];per+=Math.hypot(q[0]-p[0],q[1]-p[1])});
+  $('#plotInfo').textContent=`${(a*M2AC).toFixed(2)} acres · ${Math.round(per*FT).toLocaleString()} ft of boundary · ${plot.length} corners`;
+  ['#bRun','#bBest'].forEach(s=>$(s).disabled=false)}
+function drawHouse(){houseLyr.clearLayers();if(!house||!plot)return;store.set('lpe-house',house);const P=proj(plot[0]);
+  L.polygon(houseCorners(house,P).map(([x,y])=>P.from(x,y)),{color:'#e4572e',weight:2,fillColor:'#e4572e',fillOpacity:.55,interactive:false}).addTo(houseLyr)}
+if(plot){drawPlot();if(!house)house={...readHouse(),c:centroid(plot)};$('#hw').value=house.w;$('#hd').value=house.d;$('#hr').value=house.rot;drawHouse()}
+
+/* ---------- data fetchers ---------- */
+async function elev(lls){ // [[lat,lng]] -> {z:[m|null], date, res}
+  const out=new Array(lls.length).fill(null);let date=null,res=null;const CH=400,jobs=[];
+  for(let k=0;k<lls.length;k+=CH){const part=lls.slice(k,k+CH);
+    jobs.push(fetch(EP+'/getSamples',{method:'POST',body:new URLSearchParams({geometry:JSON.stringify({points:part.map(p=>[+p[1].toFixed(7),+p[0].toFixed(7)]),spatialReference:{wkid:4326}}),geometryType:'esriGeometryMultipoint',returnFirstValueOnly:true,outFields:'AcquisitionDate',f:'json'})})
+      .then(r=>r.json()).then(j=>{if(j.error)throw new Error(j.error.message);(j.samples||[]).forEach(s=>{const v=parseFloat(s.value);out[k+s.locationId]=isFinite(v)&&v>-1000?v:null;if(s.attributes?.AcquisitionDate)date=s.attributes.AcquisitionDate;if(s.resolution)res=s.resolution})}))}
+  await Promise.all(jobs);return{z:out,date,res};
+}
+function ringLL(p){const r=p.map(q=>[+q[1].toFixed(7),+q[0].toFixed(7)]);r.push(r[0]);return r}
+async function arcQuery(url,poly,fields){
+  const r=await fetch(url+'/query',{method:'POST',body:new URLSearchParams({geometry:JSON.stringify({rings:[ringLL(poly)],spatialReference:{wkid:4326}}),geometryType:'esriGeometryPolygon',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:fields,outSR:4326,returnGeometry:true,geometryPrecision:6,maxAllowableOffset:0.00002,f:'json'})});
+  const j=await r.json();if(j.error)throw new Error(j.error.message||'query failed');return j.features||[];
+}
+async function sda(q){
+  const r=await fetch(SDA,{method:'POST',body:new URLSearchParams({query:q,format:'JSON+COLUMNNAME'})});
+  const j=await r.json();const t=j.Table||[];if(!t.length)return[];const[h,...rows]=t;return rows.map(x=>Object.fromEntries(h.map((k,i)=>[k,x[i]])));
+}
+const wkt=p=>'POLYGON(('+ringLL(p).map(q=>q[0]+' '+q[1]).join(',')+'))';
+async function soils(poly,pad){
+  const W=wkt(poly),interp=n=>`(SELECT TOP 1 ci.interphrc FROM component c INNER JOIN cointerp ci ON ci.cokey=c.cokey AND ci.mrulename IN (${n}) AND ci.ruledepth=0 WHERE c.mukey=mu.mukey ORDER BY c.comppct_r DESC)`;
+  const attrs=sda(`SELECT mu.mukey, mu.musym, mu.muname, ma.drclassdcd, ma.hydgrpdcd, ma.wtdepannmin, ma.brockdepmin, ma.flodfreqdcd, ma.slopegraddcp,
+    ${interp("'ENG - Septic Tank Absorption Fields'")} AS septic, ${interp("'ENG - Dwellings W/O Basements','ENG - Dwellings Without Basements'")} AS dwell, ${interp("'ENG - Dwellings With Basements'")} AS bsmt
+    FROM SDA_Get_Mukey_from_intersection_with_WktWgs84('${W}') k INNER JOIN mapunit mu ON mu.mukey=k.mukey INNER JOIN muaggatt ma ON ma.mukey=mu.mukey`);
+  const shares=sda(`SELECT P.mukey, SUM(P.mupolygongeo.STIntersection(geometry::STGeomFromText('${W}',4326)).STArea()) AS a FROM mupolygon P WHERE P.mupolygongeo.STIntersects(geometry::STGeomFromText('${W}',4326))=1 GROUP BY P.mukey`).catch(()=>[]);
+  const under=sda(`SELECT mukey FROM SDA_Get_Mukey_from_intersection_with_WktWgs84('POINT(${pad[1].toFixed(7)} ${pad[0].toFixed(7)})')`).catch(()=>[]);
+  const [a,s,u]=await Promise.all([attrs,shares,under]);const tot=s.reduce((t,x)=>t+(+x.a||0),0);
+  a.forEach(x=>{const m=s.find(y=>y.mukey==x.mukey);x.pct=tot&&m?100*m.a/tot:null;x.under=u.some(y=>y.mukey==x.mukey)});
+  return a.sort((p,q)=>(q.pct||0)-(p.pct||0));
+}
+async function place(ll){try{const r=await fetch(GEO+'/reverseGeocode?'+new URLSearchParams({location:ll[1]+','+ll[0],f:'json'}));const a=(await r.json()).address||{};return{county:a.Subregion,state:a.Region,town:a.City}}catch(e){return{}}}
+
+/* ---------- terrain grid ---------- */
+function buildGrid(poly){
+  const P=proj(poly[0]),ring=poly.map(P.to);let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;ring.forEach(([x,y])=>{x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)});
+  let s=Math.max(3,Math.sqrt((x1-x0)*(y1-y0)/650));x0-=s;y0-=s;x1+=s;y1+=s;
+  const nx=Math.max(4,Math.round((x1-x0)/s)+1),ny=Math.max(4,Math.round((y1-y0)/s)+1),sx=(x1-x0)/(nx-1),sy=(y1-y0)/(ny-1),pts=[];
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const x=x0+i*sx,y=y0+j*sy;pts.push({i,j,x,y,ll:P.from(x,y),inside:inPoly(x,y,ring)})}
+  return{P,ring,nx,ny,sx,sy,x0,y0,pts};
+}
+function slopes(g){const Z=(i,j)=>(i<0||j<0||i>=g.nx||j>=g.ny)?null:g.pts[j*g.nx+i].z;
+  g.pts.forEach(p=>{const zl=Z(p.i-1,p.j),zr=Z(p.i+1,p.j),zd=Z(p.i,p.j-1),zu=Z(p.i,p.j+1);if(p.z==null){p.s=null;return}
+    const dx=zl!=null&&zr!=null?(zr-zl)/(2*g.sx):zr!=null?(zr-p.z)/g.sx:zl!=null?(p.z-zl)/g.sx:0;
+    const dy=zd!=null&&zu!=null?(zu-zd)/(2*g.sy):zu!=null?(zu-p.z)/g.sy:zd!=null?(p.z-zd)/g.sy:0;
+    p.s=100*Math.hypot(dx,dy);p.dx=dx;p.dy=dy})}
+function interp(g,x,y){const fi=(x-g.x0)/g.sx,fj=(y-g.y0)/g.sy,i=Math.floor(fi),j=Math.floor(fj);if(i<0||j<0||i>=g.nx-1||j>=g.ny-1)return null;
+  const a=g.pts[j*g.nx+i].z,b=g.pts[j*g.nx+i+1].z,c=g.pts[(j+1)*g.nx+i].z,d=g.pts[(j+1)*g.nx+i+1].z;if([a,b,c,d].some(v=>v==null))return null;
+  const u=fi-i,v=fj-j;return a*(1-u)*(1-v)+b*u*(1-v)+c*(1-u)*v+d*u*v}
+function padDrop(g,h){const zs=houseSamples(h,g.P,5).map(([x,y])=>interp(g,x,y));if(zs.some(z=>z==null))return null;return(Math.max(...zs)-Math.min(...zs))*FT}
+
+const hazardRings=(feats,P)=>feats.map(f=>({a:f.attributes,rings:(f.geometry?.rings||[]).map(r=>r.map(([lon,lat])=>P.to([lat,lon])))}));
+function hitAt(x,y,hz){return hz.find(h=>inRings(x,y,h.rings))}
+
+/* ---------- best spot ---------- */
+$('#bBest').onclick=async()=>{if(!plot)return;status('Reading lidar to find the flattest spot…');
+  try{const g=await terrain();const h0=readHouse(),sb=(+$('#sb').value||0)/FT;let best=null;
+    const hz=result?[...result.floodHz.filter(h=>h.a.SFHA_TF==='T'),...result.wetHz]:[];
+    for(const p of g.pts){if(!p.inside)continue;
+      for(const rot of [h0.rot,h0.rot+90]){const h={...h0,rot,c:p.ll};const cs=houseCorners(h,g.P);
+        if(!cs.every(([x,y])=>inPoly(x,y,g.ring)&&distToEdge(x,y,g.ring)>=sb))continue;
+        if(cs.some(([x,y])=>hitAt(x,y,hz)))continue;
+        const d=padDrop(g,h);if(d!=null&&(!best||d<best.d))best={d,h}}}
+    if(!best){status('No spot fits the footprint and setback');setTimeout(()=>status(''),3000);return}
+    house=best.h;$('#hr').value=((best.h.rot%180)+180)%180;drawHouse();status(`Best spot: about ${best.d.toFixed(1)} ft of fall across the footprint`);setTimeout(()=>status(''),3500)}
+  catch(e){status('Elevation service did not answer: '+e.message);setTimeout(()=>status(''),4000)}};
+let gridCache=null;
+async function terrain(){const key=JSON.stringify(plot);if(gridCache?.key===key)return gridCache.g;
+  const g=buildGrid(plot),r=await elev(g.pts.map(p=>p.ll));g.pts.forEach((p,k)=>p.z=r.z[k]);g.date=r.date;g.res=r.res;slopes(g);gridCache={key,g};return g}
+
+/* ---------- evaluate ---------- */
+$('#bRun').onclick=run;
+async function run(){
+  if(!plot)return;if(!house)house={...readHouse(),c:centroid(plot)};house={...readHouse(),c:house.c};drawHouse();
+  $('#bRun').disabled=true;status('Pulling lidar, flood, wetland and soil data…');
+  $('#report').innerHTML='<p class="hint">Working… lidar and soils can take 10 to 20 seconds.</p>';
+  const P0=proj(plot[0]),padPoly=houseCorners(house,P0).map(([x,y])=>P0.from(x,y)),errs={};
+  const safe=(k,p)=>p.catch(e=>{errs[k]=e.message||'failed';return null});
+  const [g,flood,wet,soil,padZ,where]=await Promise.all([
+    safe('Lidar elevation',terrain()),safe('FEMA flood',arcQuery(FLOOD,plot,'FLD_ZONE,ZONE_SUBTY,SFHA_TF,esri_symbology')),
+    safe('Wetlands',arcQuery(NWI+'/0',plot,'ATTRIBUTE,WETLAND_TYPE')),safe('NRCS soils',soils(plot,house.c)),
+    safe('Pad elevation',elev(houseSamples(house,P0,9).map(([x,y])=>P0.from(x,y)))),place(house.c)]);
+  const P=g?g.P:P0,floodHz=flood?hazardRings(flood,P):[],wetHz=wet?hazardRings(wet,P):[];
+  result={g,flood,wet,soil,padZ,where,errs,floodHz,wetHz,house:{...house},padPoly};
+  render(result);$('#bRun').disabled=false;$('#bSave').disabled=false;status('');
+}
+const sev={'Not limited':3,'Somewhat limited':2,'Very limited':1};
+function rateClass(r){return r==='Not limited'?'ok':r==='Very limited'?'bad':''}
+function render(R){
+  const{g,flood,wet,soil,padZ,where,errs,floodHz,wetHz}=R,P=g?g.P:proj(plot[0]),ring=plot.map(P.to),acres=area(ring)*M2AC;
+  heatLyr.clearLayers();hitLyr.clearLayers();
+  // terrain stats
+  let T=null;if(g){const ins=g.pts.filter(p=>p.inside&&p.z!=null);if(ins.length){
+    const zs=ins.map(p=>p.z),bins=[0,0,0,0];let n=0,sx=0,sy=0,buildable=0;const cell=g.sx*g.sy;
+    ins.forEach(p=>{const s=p.s??0;bins[s<8?0:s<15?1:s<25?2:3]++;sx+=p.dx||0;sy+=p.dy||0;n++;
+      const fz=hitAt(p.x,p.y,floodHz),wz=hitAt(p.x,p.y,wetHz);p.flood=fz&&fz.a.SFHA_TF==='T'?fz:null;p.wet=wz||null;
+      if(s<15&&!p.flood&&!p.wet)buildable++;
+      const col=s<8?'#3f9b5f':s<15?'#f2c14e':s<25?'#e8873a':'#c0392b';
+      L.rectangle([P.from(p.x-g.sx/2,p.y-g.sy/2),P.from(p.x+g.sx/2,p.y+g.sy/2)],{stroke:false,fillColor:col,fillOpacity:.38,interactive:false}).addTo(heatLyr)});
+    const gx=sx/n,gy=sy/n,dir=(Math.atan2(-gx,-gy)*180/Math.PI+360)%360; // downhill bearing
+    T={min:Math.min(...zs)*FT,max:Math.max(...zs)*FT,bins:bins.map(b=>100*b/n),avg:100*Math.hypot(gx,gy),dir,buildAc:buildable*cell*M2AC*(acres/(n*cell*M2AC)),floodPct:100*ins.filter(p=>p.flood).length/n,wetPct:100*ins.filter(p=>p.wet).length/n}}}
+  const pz=padZ?.z.filter(z=>z!=null)||[];const pad=pz.length>10?{drop:(Math.max(...pz)-Math.min(...pz))*FT,elev:pz.reduce((a,b)=>a+b,0)/pz.length*FT}:null;
+  const lidarDate=(padZ?.date||g?.date)?new Date(padZ?.date||g?.date).getUTCFullYear():null,lidarRes=padZ?.res||g?.res;
+  // hazards at pad
+  const pc=houseSamples(R.house,P,4);
+  const padFlood=pc.map(([x,y])=>hitAt(x,y,floodHz)).find(Boolean),padWet=pc.map(([x,y])=>hitAt(x,y,wetHz)).find(Boolean);
+  const floodZones=[...new Set((flood||[]).map(f=>f.attributes.FLD_ZONE+(f.attributes.ZONE_SUBTY?' ('+f.attributes.ZONE_SUBTY.toLowerCase()+')':'')))];
+  const wetTypes=[...new Set((wet||[]).map(f=>f.attributes.WETLAND_TYPE))];
+  const under=soil?.find(s=>s.under)||soil?.[0];
+  const septicBest=soil?.length?soil.reduce((b,s)=>Math.max(b,sev[s.septic]||0),0):0;
+  // draw hazards on map
+  (flood||[]).forEach(f=>{if(f.attributes.SFHA_TF==='T'||/0\.2/.test(f.attributes.ZONE_SUBTY||''))L.polygon((f.geometry?.rings||[]).map(r=>r.map(([a,b])=>[b,a])),{color:f.attributes.SFHA_TF==='T'?'#1f6feb':'#e8a33d',weight:1.5,fillOpacity:.15,interactive:false}).addTo(hitLyr)});
+  (wet||[]).forEach(f=>L.polygon((f.geometry?.rings||[]).map(r=>r.map(([a,b])=>[b,a])),{color:'#13a6b8',weight:1.5,fillOpacity:.2,interactive:false}).addTo(hitLyr));
+  // scoring
+  const F=[],deal=[];
+  const terr=pad?(pad.drop<2?25:pad.drop<4?20:pad.drop<8?12:pad.drop<12?6:2):null;F.push(['House pad',terr,25]);
+  const ba=T?Math.min(1,T.buildAc/(+$('#need').value||1.5)):null;F.push(['Usable land',ba==null?null:Math.round(15*ba),15]);
+  const fl=flood==null?null:padFlood&&padFlood.a.SFHA_TF==='T'?0:floodHz.some(h=>h.a.SFHA_TF==='T')?13:floodHz.length?17:20;F.push(['Flood risk',fl,20]);
+  const we=wet==null?null:padWet?0:wetHz.length?7:10;F.push(['Wetlands',we,10]);
+  const sp=soil==null||!soil.length?null:[0,4,13,20][septicBest];F.push(['Septic soils',sp,20]);
+  const dw=under?.dwell?[0,3,7,10][sev[under.dwell]||0]:null;F.push(['Foundation soil',dw,10]);
+  if(padFlood&&padFlood.a.SFHA_TF==='T')deal.push(`The house spot sits in FEMA flood zone ${padFlood.a.FLD_ZONE}${/floodway/i.test(padFlood.a.ZONE_SUBTY||'')?' floodway, where building is usually not allowed':''}. A mortgage will require flood insurance.`);
+  if(padWet)deal.push(`The house spot overlaps a mapped ${padWet.a.WETLAND_TYPE.toLowerCase()}. Filling wetlands usually needs an Army Corps permit.`);
+  if(soil&&soil.length&&septicBest===1)deal.push('Every soil on the plot is rated very limited for a standard septic field. Expect an engineered system (mound or drip), which costs a lot more, or confirm with a perc test.');
+  const have=F.filter(f=>f[1]!=null),score=have.length?Math.round(100*have.reduce((a,f)=>a+f[1],0)/have.reduce((a,f)=>a+f[2],0)):null;
+  const verdict=deal.length?'Deal-breaker to check first':score>=80?'Strong fit for the build':score>=65?'Workable with some site work':score>=45?'Marginal: costly to build here':'Poor fit';
+  R.score=score;R.verdict=verdict;R.acres=acres;
+  const ap=['north','northeast','east','southeast','south','southwest','west','northwest'][Math.round((T?.dir||0)/45)%8];
+  const cls=v=>v==null?'':v<.45?'lo':v<.75?'md':'';
+  const W=where.county?`${where.county}${where.state?', '+where.state:''}`:'';
+  const ll=R.house.c.map(v=>v.toFixed(5)).join(', ');
+  $('#report').innerHTML=`
+  <div class="score ${deal.length||score<45?'bad':''}"><b>${score??'–'}</b><div><strong>${esc(verdict)}</strong><p>${acres.toFixed(2)} acres${W?' · '+esc(W):''} · house at ${ll}</p></div></div>
+  ${deal.map(d=>`<div class="warn">${esc(d)}</div>`).join('')}
+  ${F.map(([n,v,m])=>`<div class="f"><span>${n}</span><span class="tr"><i class="${cls(v==null?null:v/m)}" style="width:${v==null?0:100*v/m}%"></i></span><span class="v">${v==null?'n/a':v+'/'+m}</span></div>`).join('')}
+  <h3>Terrain from lidar</h3>
+  ${pad?`<div class="kv"><div><span>Fall across house</span><b>${pad.drop.toFixed(1)} ft</b></div><div><span>House elevation</span><b>${Math.round(pad.elev).toLocaleString()} ft</b></div>${T?`<div><span>Plot relief</span><b>${Math.round(T.max-T.min)} ft</b></div><div><span>Faces</span><b>${ap}</b></div>`:''}</div>`:''}
+  ${pad?`<div class="${pad.drop<4?'good':pad.drop<8?'caut':'warn'}">${pad.drop<2?'Nearly flat pad. A slab or short crawlspace works with little dirt work.':pad.drop<4?'Gentle fall. A crawlspace or stepped footing handles it; plan a few loads of fill or cut.':pad.drop<8?'Noticeable slope. Plan a tall crawlspace on one side, a pier foundation, or a walkout basement.':'Steep pad. A walkout basement or piers, plus serious grading and drainage work. Try "Find flattest spot".'}</div>`:''}
+  ${T?`<p class="hint">Slope across the plot (shaded on the map):</p>
+  ${[['Under 8% (easy)',0,'#3f9b5f'],['8 to 15% (ok)',1,'#f2c14e'],['15 to 25% (hard)',2,'#e8873a'],['Over 25% (avoid)',3,'#c0392b']].map(([n,i,c])=>`<div class="f"><span>${n}</span><span class="tr"><i style="width:${T.bins[i]}%;background:${c}"></i></span><span class="v">${Math.round(T.bins[i])}%</span></div>`).join('')}
+  <p class="hint">About ${T.buildAc.toFixed(2)} acres are under 15% slope and outside flood and wetland areas. ${/south/.test(ap)?'A south-leaning slope is good for winter sun, solar panels and a garden.':/north/.test(ap)?'A north-facing slope gets less winter sun; put solar and the garden on the flattest open ground.':''}</p>`:''}
+  <p class="hint">${lidarRes?`USGS 3DEP ${lidarRes<=1.5?'1 m lidar':lidarRes<=3.5?'1/9 arc-second':'~'+Math.round(lidarRes)+' m'} elevation${lidarDate?', collected '+lidarDate:''}.`:''} Bare-earth ground, so trees and buildings are removed.</p>
+  <h3>Flood zones</h3>
+  ${flood==null?'<p class="hint">Not loaded.</p>':flood.length?`<div class="${floodHz.some(h=>h.a.SFHA_TF==='T')?'warn':'caut'}">On or touching this plot: ${esc(floodZones.join('; '))}.${T?' About '+Math.round(T.floodPct)+'% of the plot is in the 1% annual chance (100-year) zone.':''}</div>`:'<div class="good">No FEMA high-risk or moderate flood zone mapped on the plot. Unmapped streams can still flood; look for low spots on the hillshade.</div>'}
+  <h3>Wetlands</h3>
+  ${wet==null?'<p class="hint">Not loaded.</p>':wet.length?`<div class="caut">Mapped on the plot: ${esc(wetTypes.join(', '))}${T?' (about '+Math.round(T.wetPct)+'% of the plot)':''}. Keep the house, septic and driveway out of them.</div>`:'<div class="good">No National Wetlands Inventory wetlands mapped on the plot.</div>'}
+  <h3>Soils</h3>
+  ${soil==null?'<p class="hint">Not loaded.</p>':!soil.length?'<p class="hint">No soil survey data returned here.</p>':`<div class="scroll"><table><thead><tr><th>Soil</th><th>Share</th><th>Septic field</th><th>House, no basement</th><th>Basement</th></tr></thead><tbody>
+  ${soil.map(s=>`<tr><td>${esc(s.muname)}${s.under?' <b>(under house)</b>':''}<br><span class="hint">${esc(s.drclassdcd||'')}${s.wtdepannmin?' · water table '+Math.round(s.wtdepannmin/30.48)+' ft':''}${s.brockdepmin?' · rock '+Math.round(s.brockdepmin/30.48)+' ft':''}${s.flodfreqdcd&&s.flodfreqdcd!=='None'?' · floods: '+esc(s.flodfreqdcd.toLowerCase()):''}</span></td><td>${s.pct==null?'':Math.round(s.pct)+'%'}</td><td class="${rateClass(s.septic)}">${esc(s.septic||'n/a')}</td><td class="${rateClass(s.dwell)}">${esc(s.dwell||'n/a')}</td><td class="${rateClass(s.bsmt)}">${esc(s.bsmt||'n/a')}</td></tr>`).join('')}
+  </tbody></table></div><p class="hint">NRCS ratings for the main soil in each map unit. "Very limited" means the soil needs special design, not that it's impossible. A perc test decides the septic system.</p>`}
+  ${Object.keys(errs).length?`<div class="caut">Some data didn't load: ${Object.entries(errs).map(([k,v])=>esc(k)+' ('+esc(v)+')').join(', ')}. Run it again in a minute; these government servers are sometimes slow.</div>`:''}
+  <h3>Next checks</h3>
+  <ul class="src">
+    <li><a href="https://www.google.com/search?q=${encodeURIComponent((where.county||'')+' '+(where.state||'')+' GIS parcel viewer')}" target="_blank" rel="noopener">County parcel map</a> for exact lines, zoning and road frontage</li>
+    <li><a href="https://msc.fema.gov/portal/search?AddressQuery=${encodeURIComponent(ll)}" target="_blank" rel="noopener">FEMA flood map</a> for the official flood map panel</li>
+    <li><a href="https://websoilsurvey.nrcs.usda.gov/app/WebSoilSurvey.aspx" target="_blank" rel="noopener">Web Soil Survey</a> for full soil reports</li>
+    <li><a href="https://apps.nationalmap.gov/lidar-explorer/" target="_blank" rel="noopener">USGS Lidar Explorer</a> to download the raw lidar</li>
+    <li><a href="https://www.google.com/maps/@${R.house.c[0]},${R.house.c[1]},400m/data=!3m1!1e3" target="_blank" rel="noopener">Google Maps</a> for street view and recent imagery</li>
+    <li>Before buying: perc test, well depth in nearby well logs, driveway permit, and walk it after a heavy rain.</li>
+  </ul>
+  <div class="row"><button id="bCopy">Copy summary</button><button id="bGeo">Copy plot shape</button></div>`;
+  R.summary=`Plot ${acres.toFixed(2)} ac${W?' in '+W:''} at ${ll}: score ${score} (${verdict}). Fall across house ${pad?pad.drop.toFixed(1)+' ft':'n/a'}; usable ${T?T.buildAc.toFixed(2)+' ac':'n/a'}; flood ${flood?.length?floodZones.join('; '):'none mapped'}; wetlands ${wet?.length?wetTypes.join(', '):'none mapped'}; septic soils ${soil?.length?soil.map(s=>s.septic).join('/'):'n/a'}.`;
+  $('#bCopy').onclick=()=>copy(R.summary);
+  $('#bGeo').onclick=()=>copy(JSON.stringify({type:'Feature',properties:{name:'Homestead plot'},geometry:{type:'Polygon',coordinates:[ringLL(plot)]}}));
+}
+function copy(t){navigator.clipboard?.writeText(t).then(()=>{status('Copied');setTimeout(()=>status(''),1500)},()=>{status('Copy blocked by the browser');setTimeout(()=>status(''),2000)})}
+
+/* ---------- saved plots ---------- */
+function renderSaved(){const s=store.get('lpe-saved',[]);$('#saved').innerHTML=s.length?s.map((p,i)=>`<li><span class="pill ${p.score<45?'bad':p.score<65?'md':''}">${p.score??'–'}</span><span>${esc(p.name)}<br><small class="hint">${esc(p.verdict||'')}</small></span><button data-o="${i}">Open</button><button data-d="${i}" aria-label="Remove ${esc(p.name)}">✕</button></li>`).join(''):'<li class="hint">Evaluate a plot, then save it to compare.</li>'}
+$('#saved').onclick=e=>{const s=store.get('lpe-saved',[]),o=e.target.dataset.o,d=e.target.dataset.d;
+  if(o!=null){const p=s[+o];plot=p.plot;house=p.house;$('#hw').value=house.w;$('#hd').value=house.d;$('#hr').value=house.rot;store.set('lpe-plot',plot);drawPlot();drawHouse();map.fitBounds(L.polygon(plot).getBounds(),{padding:[30,30]});run()}
+  if(d!=null){s.splice(+d,1);store.set('lpe-saved',s);renderSaved()}};
+$('#bSave').onclick=()=>{if(!result)return;const s=store.get('lpe-saved',[]);const w=result.where;
+  s.unshift({name:`${result.acres.toFixed(1)} ac ${w.county?'· '+(w.village||w.town||w.city||w.county):''}`.trim(),score:result.score,verdict:result.verdict,plot,house,date:Date.now()});store.set('lpe-saved',s.slice(0,30));renderSaved()};
+renderSaved();
+}
+</script>
+</body>
+</html>
