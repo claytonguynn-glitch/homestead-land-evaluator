@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Homestead land plot evaluator</title>
-<meta name="claude:search" content="A map tool for testing real land plots for a small homestead build. People search a place, draw a plot on satellite imagery, place the house footprint, and the page pulls free public data on lidar elevation and slope, flood zones, wetlands and soil septic ratings, then scores how well the plot fits. Pine green and lumber yellow, like a builder's job binder.">
+<meta name="claude:search" content="A map tool for finding and testing real land plots for a small homestead build. People search a town, rank land for sale within a radius by acreage, draw a plot on satellite imagery, place the house footprint, and the page pulls free public data on lidar elevation and slope, flood zones, wetlands and soil septic ratings, then scores how well the plot fits. Pine green and lumber yellow, like a builder's job binder.">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -74,6 +74,18 @@ table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;p
 #tip{position:absolute;z-index:800;left:10px;bottom:24px;max-width:calc(100% - 20px);background:var(--pine);color:var(--onpine);padding:6px 6px 6px 12px;border-radius:8px;font-size:14px;display:flex;gap:8px;align-items:center}#tip button{min-height:32px;padding:2px 10px;background:transparent;color:inherit;border-color:rgba(255,255,255,.3)}
 .leaflet-container{font:14px Barlow,sans-serif}
 a{color:inherit}
+
+details.step>summary{list-style:none;cursor:pointer}details.step>summary::-webkit-details-marker{display:none}details.step>summary h2::after{content:" ▾";font-size:18px;color:var(--mute)}
+details.src{margin-top:10px}details.src summary{cursor:pointer;font-weight:600;color:var(--mute);font-size:15px;min-height:32px}
+textarea{font:14px/1.4 ui-monospace,monospace;width:100%;border-radius:6px;border:1px solid var(--line);background:var(--field);color:var(--ink);padding:8px}
+input[type=range]{padding:0;min-height:36px;accent-color:var(--flag);border:0;background:transparent}
+.dual{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+ol.top{list-style:none;padding:0;margin:8px 0 0}
+ol.top li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer}
+ol.top li:hover,ol.top li:focus{background:var(--card);outline:none}
+ol.top li small{grid-column:2;color:var(--mute);font-size:13px}
+ol.top b{font-weight:700}
+.lmark{border-radius:50%;border:2px solid #fff;color:#fff;font:700 12px/22px Barlow,sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.5)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -90,6 +102,25 @@ a{color:inherit}
 <div class="app">
   <div class="mapwrap"><div id="map" aria-label="Map"></div><div id="status"></div><div id="tip">Drag to move · scroll or pinch to zoom · nothing is picked until you press <b>Outline plot</b> <button id="tipx" aria-label="Hide tip">✕</button></div></div>
   <aside>
+    <details class="step" id="forsale" open>
+      <summary><h2>Find land for sale</h2></summary>
+      <p class="hint" id="ctrInfo">Search a town or drop a pin, then pick a radius and acreage range.</p>
+      <div class="row"><button id="bPin" aria-pressed="false">Drop a search pin</button><button id="bCtr">Use map center</button></div>
+      <label>Radius: <b id="radV">10</b> miles<input id="rad" type="range" min="1" max="50" value="10"></label>
+      <div class="dual"><label>Acres from <b id="aMinV">3</b><input id="aMin" type="range" min="0" max="14" value="3"></label><label>to <b id="aMaxV">5</b><input id="aMax" type="range" min="0" max="14" value="5"></label></div>
+      <label>Max price, optional<input id="maxP" type="number" min="0" step="5000" placeholder="Any price"></label>
+      <div class="row"><button class="go" id="bFind">Find and rank plots</button></div>
+      <div id="lstMsg"></div>
+      <ol class="top" id="top"></ol>
+      <details class="src"><summary>Listing source</summary>
+        <p class="hint">For-sale listings come from <a href="https://www.rentcast.io/api" target="_blank" rel="noopener">RentCast</a>, which carries MLS land listings. Its free plan has 50 searches a month, and each "Find" uses one search. Repeat searches within a day reuse saved results. Paste your API key below. It stays saved in this browser only.</p>
+        <label>RentCast API key<input id="rcKey" type="password" autocomplete="off" placeholder="Paste key"></label>
+        <p class="hint" id="rcUse"></p>
+        <p class="hint">No key? Paste listings you found anywhere (LandWatch, Zillow, a realtor's email) as CSV with columns <code>lat,lon,acres,price,address,link</code>, and they'll be ranked the same way.</p>
+        <textarea id="csv" rows="4" placeholder="lat,lon,acres,price,address,link"></textarea>
+        <div class="row"><button id="bCsv">Rank pasted listings</button></div>
+      </details>
+    </details>
     <div class="step">
       <h2>1 · Mark the plot</h2>
       <p class="hint">Zoom in on the land. Outline it corner by corner, or drop a square of a set size. Parcel lines aren't in free national data, so trace from the listing or the county GIS map.</p>
@@ -199,6 +230,7 @@ map.on('dragstart',()=>$('#hits').classList.remove('on'));
 function flash(t,ms){status(t);clearTimeout(flash.t);flash.t=setTimeout(()=>status(''),ms||3500)}
 function goTo(x){ // x: Esri candidate
   const ll=[x.location.y,x.location.x],t=x.attributes?.Type||'',at=x.attributes?.Addr_type||'';pin.clearLayers();$('#hits').classList.remove('on');
+  if(!/Region|State|Country/i.test(at)&&typeof setCenter==='function')setCenter(ll,x.address.split(',').slice(0,2).join(','));
   if(TOWN.test(t)||/Locality|Postal/i.test(at)){map.setView(ll,13);flash('Drag the map to look around '+x.address.split(',')[0]+'. Press "Outline plot" when you find land.',5000)}
   else if(/Region|State|Country/i.test(at)){const e=x.extent;map.fitBounds([[e.ymin,e.xmin],[e.ymax,e.xmax]])}
   else{map.setView(ll,17);L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#e4572e',fillOpacity:1,interactive:false}).addTo(pin)}
@@ -441,6 +473,115 @@ function render(R){
   $('#bGeo').onclick=()=>copy(JSON.stringify({type:'Feature',properties:{name:'Homestead plot'},geometry:{type:'Polygon',coordinates:[ringLL(plot)]}}));
 }
 function copy(t){navigator.clipboard?.writeText(t).then(()=>{status('Copied');setTimeout(()=>status(''),1500)},()=>{status('Copy blocked by the browser');setTimeout(()=>status(''),2000)})}
+
+/* ---------- land for sale ---------- */
+const ACRES=[0.5,1,2,3,4,5,7.5,10,15,20,30,40,60,80,100];
+let ctr=store.get('lpe-ctr',null),listings=[],pinMode=false;
+const ctrLyr=L.layerGroup().addTo(map),lstLyr=L.layerGroup().addTo(map);
+function setCenter(ll,label){ctr={ll,label:label||ll.map(v=>v.toFixed(4)).join(', ')};store.set('lpe-ctr',ctr);drawCtr()}
+function drawCtr(){ctrLyr.clearLayers();if(!ctr){$('#ctrInfo').textContent='Search a town or drop a pin, then pick a radius and acreage range.';return}
+  const mi=+$('#rad').value;$('#ctrInfo').innerHTML='Searching within <b>'+mi+' mi</b> of <b>'+esc(ctr.label)+'</b>.';
+  L.circle(ctr.ll,{radius:mi*1609.34,color:'#f2c14e',weight:2,fill:false,dashArray:'8 6',interactive:false}).addTo(ctrLyr);
+  L.circleMarker(ctr.ll,{radius:6,color:'#fff',weight:2,fillColor:'#f2c14e',fillOpacity:1,interactive:false}).addTo(ctrLyr)}
+function syncSliders(e){let a=+$('#aMin').value,b=+$('#aMax').value;if(a>b){if(e&&e.target.id==='aMin')$('#aMax').value=b=a;else $('#aMin').value=a=b}
+  $('#aMinV').textContent=ACRES[a];$('#aMaxV').textContent=ACRES[b];$('#radV').textContent=$('#rad').value;
+  store.set('lpe-filt',{a,b,r:+$('#rad').value,p:$('#maxP').value});drawCtr()}
+{const f=store.get('lpe-filt',null);if(f){$('#aMin').value=f.a;$('#aMax').value=f.b;$('#rad').value=f.r;$('#maxP').value=f.p||''}}
+['#aMin','#aMax','#rad','#maxP'].forEach(s=>$(s).addEventListener('input',syncSliders));syncSliders();
+$('#bCtr').onclick=()=>{const c=map.getCenter();setCenter([c.lat,c.lng],'the map center');map.fitBounds(L.latLng(ctr.ll).toBounds(+$('#rad').value*1609.34*2))};
+$('#bPin').onclick=()=>{if(mode)setMode(mode);pinMode=!pinMode;$('#bPin').setAttribute('aria-pressed',String(pinMode));map.getContainer().style.cursor=pinMode?'crosshair':'';status(pinMode?'Click the map to set the search center':'')};
+map.on('click',e=>{if(!pinMode)return;pinMode=false;$('#bPin').setAttribute('aria-pressed','false');map.getContainer().style.cursor='';status('');setCenter([e.latlng.lat,e.latlng.lng],'your pin')});
+$('#rcKey').value=store.get('lpe-rckey','');$('#rcKey').addEventListener('change',()=>store.set('lpe-rckey',$('#rcKey').value.trim()));
+function useLine(){const u=store.get('lpe-rcuse',{m:'',n:0}),m=new Date().toISOString().slice(0,7);$('#rcUse').textContent=`RentCast searches used this month from this browser: ${u.m===m?u.n:0} of 50 free.`}
+useLine();
+drawCtr();
+const lmsg=(h,cls)=>{$('#lstMsg').innerHTML=h?`<div class="${cls||'caut'}">${h}</div>`:''};
+
+async function rentcast(){
+  const key=store.get('lpe-rckey','');if(!key){$('#forsale details.src').open=true;$('#rcKey').focus();throw new Error('Add a RentCast API key under "Listing source", or paste listings as CSV.')}
+  const a=ACRES[+$('#aMin').value],b=ACRES[+$('#aMax').value],mp=+$('#maxP').value||0,r=+$('#rad').value;
+  const q={latitude:ctr.ll[0].toFixed(5),longitude:ctr.ll[1].toFixed(5),radius:r,propertyType:'Land',status:'Active',lotSize:Math.round(a*43560)+':'+Math.round(b*43560),limit:500};
+  if(mp)q.price='*:'+mp;
+  const ck='lpe-rc:'+JSON.stringify(q),hit=store.get(ck,null);if(hit&&Date.now()-hit.t<864e5)return hit.d;
+  let r1;try{r1=await fetch('https://api.rentcast.io/v1/listings/sale?'+new URLSearchParams(q),{headers:{'X-Api-Key':key,Accept:'application/json'}})}
+  catch(e){throw new Error('The browser could not reach RentCast (it may block requests from web pages). Paste listings as CSV instead.')}
+  if(r1.status===401||r1.status===403)throw new Error('RentCast rejected the API key. Check it under "Listing source".');
+  if(!r1.ok)throw new Error('RentCast answered with error '+r1.status+'.');
+  const d=await r1.json();const m=new Date().toISOString().slice(0,7),u=store.get('lpe-rcuse',{m,n:0});store.set('lpe-rcuse',{m,n:(u.m===m?u.n:0)+1});useLine();
+  const out=(Array.isArray(d)?d:[]).filter(x=>x.latitude&&x.longitude).map(x=>({ll:[x.latitude,x.longitude],acres:x.lotSize?x.lotSize/43560:null,price:x.price,addr:x.formattedAddress||[x.addressLine1,x.city,x.state].filter(Boolean).join(', '),days:x.daysOnMarket,agent:x.listingAgent?.name,phone:x.listingAgent?.phone,office:x.listingOffice?.name,mls:x.mlsNumber}));
+  store.set(ck,{t:Date.now(),d:out});return out;
+}
+function parseCsv(t){const rows=t.trim().split(/\r?\n/).map(l=>{const o=[];let c='',q=false;for(const ch of l){if(ch==='"')q=!q;else if(ch===','&&!q){o.push(c.trim());c=''}else c+=ch}o.push(c.trim());return o});
+  if(!rows.length)return[];const h=rows[0].map(x=>x.toLowerCase());const has=h.includes('lat');const H=has?h:['lat','lon','acres','price','address','link'];
+  return rows.slice(has?1:0).map(r=>Object.fromEntries(H.map((k,i)=>[k,r[i]]))).filter(r=>isFinite(+r.lat)&&isFinite(+(r.lon||r.lng)))
+    .map(r=>({ll:[+r.lat,+(r.lon||r.lng)],acres:+r.acres||null,price:+String(r.price||'').replace(/[$,]/g,'')||null,addr:r.address||'',link:/^https?:\/\//.test(r.link||'')?r.link:''}))}
+
+const lim=async(items,n,fn)=>{let i=0;const out=[];await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const k=i++;out[k]=await fn(items[k],k)}}));return out};
+const scoreCol=s=>s==null?'#6c7a72':s>=75?'#2f7d4f':s>=55?'#d9a520':'#c0392b';
+function lotSquare(x){const side=Math.sqrt((x.acres||1)/M2AC),P=proj(x.ll),h=side/2;return[[-h,-h],[h,-h],[h,h],[-h,h]].map(([a,b])=>P.from(a,b))}
+async function screen(list,onStep){
+  // elevation: 7x7 grid per lot, batched
+  const N=7,pts=[];list.forEach((x,k)=>{const side=Math.sqrt((x.acres||1)/M2AC),P=proj(x.ll);x._s=side/(N-1);for(let j=0;j<N;j++)for(let i=0;i<N;i++)pts.push(P.from((i/(N-1)-.5)*side,(j/(N-1)-.5)*side))});
+  onStep('Reading lidar for '+list.length+' lots…');const ez=await elev(pts).catch(()=>null);
+  onStep('Checking soils…');
+  const vals=list.map((x,k)=>`(${k},geometry::Point(${x.ll[1].toFixed(6)},${x.ll[0].toFixed(6)},4326))`).join(',');
+  const soil=await sda(`SELECT pts.id, P.mukey, (SELECT TOP 1 mu.muname FROM mapunit mu WHERE mu.mukey=P.mukey) AS muname, (SELECT TOP 1 ci.interphrc FROM component c INNER JOIN cointerp ci ON ci.cokey=c.cokey AND ci.mrulename='ENG - Septic Tank Absorption Fields' AND ci.ruledepth=0 WHERE c.mukey=P.mukey ORDER BY c.comppct_r DESC) AS septic FROM (VALUES ${vals}) AS pts(id,g) INNER JOIN mupolygon P ON P.mupolygongeo.STIntersects(pts.g)=1`).catch(()=>null);
+  let done=0;
+  await lim(list,6,async(x,k)=>{
+    const sq=lotSquare(x);const [fl,wt]=await Promise.all([arcQuery(FLOOD,sq,'FLD_ZONE,SFHA_TF').catch(()=>null),arcQuery(NWI+'/0',sq,'WETLAND_TYPE').catch(()=>null)]);
+    onStep(`Checking flood and wetlands ${++done}/${list.length}…`);
+    const P=proj(x.ll),fh=fl?hazardRings(fl.filter(f=>f.attributes.SFHA_TF==='T'),P):[],wh=wt?hazardRings(wt,P):[];
+    // terrain
+    let t=null;if(ez){const z=ez.z.slice(k*N*N,(k+1)*N*N),s=x._s,sl=[];let bad=0,flood=0,wet=0,n=0;
+      for(let j=0;j<N;j++)for(let i=0;i<N;i++){const c=z[j*N+i];if(c==null)continue;const L_=i>0?z[j*N+i-1]:null,R=i<N-1?z[j*N+i+1]:null,D=j>0?z[(j-1)*N+i]:null,U=j<N-1?z[(j+1)*N+i]:null;
+        const dx=L_!=null&&R!=null?(R-L_)/(2*s):R!=null?(R-c)/s:L_!=null?(c-L_)/s:0,dy=D!=null&&U!=null?(U-D)/(2*s):U!=null?(U-c)/s:D!=null?(c-D)/s:0;
+        const sp=100*Math.hypot(dx,dy),x0=(i/(N-1)-.5)*s*(N-1),y0=(j/(N-1)-.5)*s*(N-1),inF=!!hitAt(x0,y0,fh),inW=!!hitAt(x0,y0,wh);n++;if(inF)flood++;if(inW)wet++;
+        sl.push(inF||inW?99:sp);if(sp>=15)bad++}
+      if(n){sl.sort((a,b)=>a-b);t={best:sl[0],ok:100*sl.filter(v=>v<15).length/n,flood:100*flood/n,wet:100*wet/n,relief:(Math.max(...z.filter(v=>v!=null))-Math.min(...z.filter(v=>v!=null)))*FT}}}
+    const so=soil?.find(r=>+r.id===k);
+    x.q={t,flood:fl==null?null:fh.length>0,wet:wt==null?null:wh.length>0,septic:so?.septic||null,soil:so?.muname||null};
+    const pad=t?Math.min(25,Math.max(0,25-(t.best*0.11*FT-1)*4)):null; // ~11 m footprint diagonal
+    const parts=[[pad,25],[t?20*Math.min(1,t.ok/60):null,20],[x.q.flood==null?null:t?20*(1-Math.min(1,t.flood/50)):(x.q.flood?8:20),20],[x.q.wet==null?null:t?15*(1-Math.min(1,t.wet/40)):(x.q.wet?7:15),15],[x.q.septic?[0,4,13,20][sev[x.q.septic]||0]:null,20]];
+    const have=parts.filter(p=>p[0]!=null);x.score=have.length?Math.round(100*have.reduce((a,p)=>a+p[0],0)/have.reduce((a,p)=>a+p[1],0)):null;
+  });
+}
+function why(x){const q=x.q||{},t=q.t,out=[];
+  if(t)out.push(t.ok>=60?`${Math.round(t.ok)}% gentle ground`:`only ${Math.round(t.ok)}% under 15% slope`);
+  if(q.flood)out.push(t?`${Math.round(t.flood)}% in flood zone`:'flood zone on lot');if(q.wet)out.push('wetland on lot');
+  if(q.septic)out.push('septic: '+q.septic.toLowerCase());return out.join(' · ')}
+function drawListings(){lstLyr.clearLayers();
+  listings.forEach((x,i)=>{const m=L.marker(x.ll,{icon:L.divIcon({className:'',html:`<div class="lmark" style="background:${scoreCol(x.score)};width:26px;height:26px;line-height:22px">${x.score??'?'}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).addTo(lstLyr);
+    m.bindTooltip(`${x.score??'–'} · ${x.acres?x.acres.toFixed(1)+' ac':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}`);m.on('click',()=>openListing(i))});
+  const top=listings.filter(x=>x.score!=null).sort((a,b)=>b.score-a.score).slice(0,10);
+  $('#top').innerHTML=top.map(x=>{const i=listings.indexOf(x);return`<li tabindex="0" data-i="${i}"><span class="pill ${x.score<55?'bad':x.score<75?'md':''}">${x.score}</span><span><b>${x.acres?x.acres.toFixed(1)+' ac':'? ac'}${x.price?' · $'+Math.round(x.price).toLocaleString():''}</b>${x.price&&x.acres?' <span class="hint">($'+Math.round(x.price/x.acres).toLocaleString()+'/ac)</span>':''}<br>${esc(x.addr||x.ll.map(v=>v.toFixed(4)).join(', '))}</span><small>${esc(why(x))}</small></li>`}).join('');
+}
+$('#top').onclick=e=>{const li=e.target.closest('li[data-i]');if(li)openListing(+li.dataset.i)};
+$('#top').onkeydown=e=>{if(e.key==='Enter')$('#top').onclick(e)};
+function openListing(i){const x=listings[i];setPlot(lotSquare(x));
+  const links=[x.link?`<a href="${esc(x.link)}" target="_blank" rel="noopener">Open the listing</a>`:'',x.addr?`<a href="https://www.google.com/search?q=${encodeURIComponent(x.addr+' land for sale')}" target="_blank" rel="noopener">Find the listing online</a>`:''].filter(Boolean).join(' · ');
+  lmsg(`<b>${esc(x.addr||'Listing')}</b><br>${x.acres?x.acres.toFixed(2)+' acres':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}${x.days!=null?' · '+x.days+' days listed':''}${x.agent?'<br>Agent: '+esc(x.agent)+(x.phone?' '+esc(x.phone):''):''}${x.mls?' · MLS '+esc(x.mls):''}<br>${links}<br><span class="hint">The yellow square is the listed acreage drawn around the listing pin, not the real lot lines. Trace the real shape with "Outline plot" for an exact check.</span>`,'good');
+  run().then(()=>$('#report').scrollIntoView({behavior:'smooth',block:'start'}))}
+async function rankList(list,label){
+  if(!ctr&&!list.length)return;
+  const a=ACRES[+$('#aMin').value],b=ACRES[+$('#aMax').value],mp=+$('#maxP').value||0,r=(+$('#rad').value)*1609.34;
+  let L2=list.filter(x=>(!x.acres||(x.acres>=a-.01&&x.acres<=b+.01))&&(!mp||!x.price||x.price<=mp)&&(!ctr||map.distance(ctr.ll,x.ll)<=r+50));
+  const skipped=list.length-L2.length;
+  if(ctr)L2.sort((p,q)=>map.distance(ctr.ll,p.ll)-map.distance(ctr.ll,q.ll));
+  const extra=L2.length>40?L2.length-40:0;const scr=L2.slice(0,40);
+  listings=L2;drawListings();
+  if(!scr.length){lmsg(`No listings in that range${label?' from '+esc(label):''}. Try a wider radius or acreage range.`);$('#top').innerHTML='';return}
+  if(ctr)map.fitBounds(L.latLngBounds(scr.map(x=>x.ll)).extend(ctr.ll),{padding:[40,40],maxZoom:14});
+  $('#bFind').disabled=true;
+  try{await screen(scr,t=>lmsg(esc(t)));}finally{$('#bFind').disabled=false}
+  drawListings();
+  lmsg(`Ranked ${scr.length} listing${scr.length>1?'s':''}${label?' from '+esc(label):''}.${extra?` ${extra} farther ones are on the map but not ranked; narrow the radius to rank them.`:''}${skipped?` ${skipped} outside your filters were left out.`:''} Scores are a quick screen of the listed acreage around each pin. Click one for the full check.`,'good');
+}
+$('#bFind').onclick=async()=>{
+  if(!ctr){const c=map.getCenter();setCenter([c.lat,c.lng],'the map center')}
+  lmsg('Getting listings…');
+  try{const list=await rentcast();await rankList(list,'RentCast')}catch(e){lmsg(esc(e.message),'warn')}};
+$('#bCsv').onclick=async()=>{const list=parseCsv($('#csv').value);if(!list.length){lmsg('No rows with lat and lon found in the pasted text.','warn');return}
+  if(!ctr){const c=map.getCenter();setCenter([c.lat,c.lng],'the map center')}await rankList(list,'your list')};
 
 /* ---------- saved plots ---------- */
 function renderSaved(){const s=store.get('lpe-saved',[]);$('#saved').innerHTML=s.length?s.map((p,i)=>`<li><span class="pill ${p.score<45?'bad':p.score<65?'md':''}">${p.score??'–'}</span><span>${esc(p.name)}<br><small class="hint">${esc(p.verdict||'')}</small></span><button data-o="${i}">Open</button><button data-d="${i}" aria-label="Remove ${esc(p.name)}">✕</button></li>`).join(''):'<li class="hint">Evaluate a plot, then save it to compare.</li>'}
