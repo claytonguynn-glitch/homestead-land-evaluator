@@ -286,6 +286,31 @@
    },
    "note": "Has a house under renovation, septic tank, paved drive",
    "area": "Inverness, FL"
+  },
+  {
+   "addr": "8792 S Steed Ter, Floral City, FL 34436",
+   "acres": 5.39,
+   "price": 269583,
+   "parno": "21E20S1943410",
+   "link": "https://www.coldwellbankerhomes.com/fl/floral-city/8792-s-steed-terrace/pid_68854474",
+   "status": "Active",
+   "has": {
+    "power": true
+   },
+   "note": "Wooded, fenced lot with a pond and paved road frontage; septic and well still needed, power at the road",
+   "area": "Inverness, FL"
+  },
+  {
+   "addr": "8800 S Steed Ter, Floral City, FL 34436",
+   "acres": 6.04,
+   "price": 301917,
+   "link": "https://www.coldwellbankerhomes.com/fl/floral-city/8800-s-steed-terrace/pid_68854473",
+   "status": "Active",
+   "has": {
+    "power": true
+   },
+   "note": "Fenced, wooded lot with a pond next to 8792 Steed Ter (sold alone or together); septic and well still needed, power at the road",
+   "area": "Inverness, FL"
   }
  ],
  "areas": [
@@ -302,7 +327,7 @@
    "lat": 28.8358,
    "lon": -82.3304,
    "radius_mi": 15,
-   "acres": "about 1 to 10",
+   "acres": "about 1 to 10 (3 to 10 rechecked)",
    "updated": "2026-12-15"
   }
  ]
