@@ -248,7 +248,7 @@ function goTo(x){ // x: Esri candidate
   else if(/Region|State|Country/i.test(at)){const e=x.extent;map.fitBounds([[e.ymin,e.xmin],[e.ymax,e.xmax]])}
   else{map.setView(ll,17);L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#e4572e',fillOpacity:1,interactive:false}).addTo(pin)}
 }
-async function find(params){const r=await fetch(GEO+'/findAddressCandidates?'+new URLSearchParams({countryCode:'USA',maxLocations:6,outFields:'Type,Addr_type,Region',f:'json',...params}));return(await r.json()).candidates||[]}
+async function find(params){const r=await fetch(GEO+'/findAddressCandidates?'+new URLSearchParams({countryCode:'USA',maxLocations:6,outFields:'Type,Addr_type,Region,Subregion',f:'json',...params}));return(await r.json()).candidates||[]}
 function showHits(items,onPick){const h=$('#hits');h.innerHTML=items.length?items.map((x,i)=>`<li tabindex="0" role="option" data-i="${i}">${esc(x)}</li>`).join(''):'<li>No match. Try “town, state”.</li>';h.classList.add('on');
   h.onclick=ev=>{const li=ev.target.closest('li[data-i]');if(li)onPick(+li.dataset.i)};h.onkeydown=ev=>{if(ev.key==='Enter')h.onclick(ev)}}
 let sugT=0,sugId=0;
@@ -268,9 +268,13 @@ $('#search').addEventListener('submit',async e=>{
     if(!c.length)c=await find({SingleLine:q});
     status('');
     if(!c.length){showHits([],()=>{});return}
+    // same-name towns: prefer the one nearest the listings you're working with
+    const near=store.get('lpe-mine',[]).concat(found).filter(x=>x.ll);
+    if(near.length&&c.length>1){const cy=near.reduce((a,x)=>a+x.ll[0],0)/near.length,cx=near.reduce((a,x)=>a+x.ll[1],0)/near.length,d=x=>Math.hypot(x.location.x-cx,x.location.y-cy);
+      const b=c.reduce((a,x)=>d(x)<d(a)?x:a);if(d(b)<.5&&c.indexOf(b)>0)c=[b].concat(c.filter(x=>x!==b))}
     goTo(c[0]);
-    const alts=c.filter((x,i)=>i&&Math.hypot(x.location.x-c[0].location.x,x.location.y-c[0].location.y)>.05);
-    if(alts.length){showHits(['Did you mean another one?'].concat(alts.map(x=>x.address+(x.attributes?.Type?' ('+x.attributes.Type.toLowerCase()+')':''))),i=>{if(i)goTo(alts[i-1])});$('#hits li').removeAttribute('tabindex')}
+    const alts=c.filter((x,i)=>i&&c.slice(0,i).every(y=>Math.hypot(x.location.x-y.location.x,x.location.y-y.location.y)>.05));
+    if(alts.length){showHits(['Did you mean another one?'].concat(alts.map(x=>x.address+(x.attributes?.Subregion?', '+x.attributes.Subregion:'')+(x.attributes?.Type?' ('+x.attributes.Type.toLowerCase()+')':''))),i=>{if(i)goTo(alts[i-1])});$('#hits li').removeAttribute('tabindex')}
   }catch(err){flash('Search failed. Check your internet, or paste coordinates.')}
 });
 document.addEventListener('click',e=>{if(!e.target.closest('#search'))$('#hits').classList.remove('on')});
@@ -313,13 +317,18 @@ map.on('click',e=>{
     parcelAt(ll).then(r=>{if(!r){flash('No parcel found there. Parcel boundaries are only loaded for North Carolina so far.');return}status('');setPlot(r.ring);showParcel(r.a)}).catch(()=>flash('The parcel service did not answer. Try again in a moment.'))}
 });
 const NCP='https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/FeatureServer/1';
-async function parcelAt(ll){
-  const r=await fetch(NCP+'/query?'+new URLSearchParams({geometry:ll[1].toFixed(7)+','+ll[0].toFixed(7),geometryType:'esriGeometryPoint',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'parno,gisacres,siteadd,landval,parval,subdivisio,cntyname,struct',outSR:4326,returnGeometry:true,geometryPrecision:7,f:'json'}));
-  const j=await r.json();if(j.error)throw new Error(j.error.message||'parcel query failed');const f=(j.features||[])[0];if(!f||!f.geometry?.rings?.length)return null;
-  const rings=f.geometry.rings.map(g=>g.map(([lon,lat])=>[lat,lon]));const P=proj(rings[0][0]);let best=rings[0],ba=0;
-  rings.forEach(g=>{const a=area(g.map(P.to));if(a>ba){ba=a;best=g}});
-  return{ring:best.slice(0,-1),a:f.attributes};
-}
+function parcelRing(f){const rings=f.geometry.rings.map(g=>g.map(([lon,lat])=>[lat,lon]));const P=proj(rings[0][0]);let best=rings[0],ba=0;
+  rings.forEach(g=>{const a=area(g.map(P.to));if(a>ba){ba=a;best=g}});return{ring:best.slice(0,-1),a:f.attributes}}
+async function parcelsNear(ll,meters){
+  const q={geometry:ll[1].toFixed(7)+','+ll[0].toFixed(7),geometryType:'esriGeometryPoint',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'parno,gisacres,siteadd,landval,parval,subdivisio,cntyname,struct',outSR:4326,returnGeometry:true,geometryPrecision:7,f:'json'};
+  if(meters){q.distance=meters;q.units='esriSRUnit_Meter'}
+  const r=await fetch(NCP+'/query?'+new URLSearchParams(q));
+  const j=await r.json();if(j.error)throw new Error(j.error.message||'parcel query failed');return(j.features||[]).filter(f=>f.geometry?.rings?.length).map(parcelRing)}
+async function parcelAt(ll){return(await parcelsNear(ll))[0]||null}
+// a land listing's pin is often a little off, so look nearby for an unbuilt parcel whose recorded size matches the listing
+async function parcelFor(x){const c=(await parcelsNear(x.ll,x.acres?60:0)).filter(r=>r.a.struct!=='Y');
+  if(!x.acres)return c[0]||null;
+  const ok=c.filter(r=>r.a.gisacres>=x.acres*.8&&r.a.gisacres<=x.acres*1.25).sort((a,b)=>Math.abs(a.a.gisacres-x.acres)-Math.abs(b.a.gisacres-x.acres));return ok[0]||null}
 function showParcel(a){const bits=[a.parno?'Parcel '+a.parno:'',a.gisacres?a.gisacres+' acres on record':'',a.landval?'assessed land $'+Math.round(a.landval).toLocaleString():'',a.subdivisio||'',a.cntyname?a.cntyname+' County':''].filter(Boolean);
   $('#plotInfo').textContent+=' · '+bits.join(' · ')}
 function readHouse(){return{w:+$('#hw').value||24,d:+$('#hd').value||32,rot:+$('#hr').value||0,c:house?.c}}
@@ -547,7 +556,7 @@ function lotSquare(x){const side=Math.sqrt((x.acres||1)/M2AC),P=proj(x.ll),h=sid
 async function screen(list,onStep){
   // real parcel shapes where the county publishes them and the acreage matches the listing
   onStep('Looking up parcel boundaries…');
-  await lim(list,6,async x=>{if(x.poly!==undefined)return;x.poly=null;try{const r=await parcelAt(x.ll);if(r&&(!x.acres||(r.a.gisacres>=x.acres*.6&&r.a.gisacres<=x.acres*1.6))){x.poly=r.ring;x.parcel=r.a;if(!x.acres)x.acres=r.a.gisacres}}catch(e){}});
+  await lim(list,6,async x=>{if(x.poly!==undefined)return;x.poly=null;try{const r=await parcelFor(x);if(r){x.poly=r.ring;x.parcel=r.a;if(!x.acres)x.acres=r.a.gisacres}}catch(e){}});
   // elevation: 7x7 grid over each lot's bounding box, batched
   const N=7,pts=[];list.forEach(x=>{const poly=x.poly||lotSquare(x),P=proj(x.ll),xy=poly.map(P.to);let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;xy.forEach(([a,b])=>{x0=Math.min(x0,a);y0=Math.min(y0,b);x1=Math.max(x1,a);y1=Math.max(y1,b)});
     const g={sx:(x1-x0)/(N-1),sy:(y1-y0)/(N-1),x0,y0,xy,poly};x._g=g;for(let j=0;j<N;j++)for(let i=0;i<N;i++)pts.push(P.from(x0+i*g.sx,y0+j*g.sy))});
@@ -588,7 +597,7 @@ $('#top').onclick=e=>{const li=e.target.closest('li[data-i]');if(li)openListing(
 $('#top').onkeydown=e=>{if(e.key==='Enter')$('#top').onclick(e)};
 function openListing(i){const x=listings[i];setPlot(x.poly||lotSquare(x));if(x.parcel)showParcel(x.parcel);
   const links=[x.link?`<a href="${esc(x.link)}" target="_blank" rel="noopener">Open the listing</a>`:'',x.addr?`<a href="https://www.google.com/search?q=${encodeURIComponent(x.addr+' land for sale')}" target="_blank" rel="noopener">Find the listing online</a>`:''].filter(Boolean).join(' · ');
-  lmsg(`<b>${esc(x.addr||'Listing')}</b><br>${x.acres?x.acres.toFixed(2)+' acres':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}${x.days!=null?' · '+x.days+' days listed':''}${x.agent?'<br>Agent: '+esc(x.agent)+(x.phone?' '+esc(x.phone):''):''}${x.mls?' · MLS '+esc(x.mls):''}<br>${links}<br><span class="hint">${x.parcel?'The yellow outline is the county parcel at the listing pin. Check it matches the listing before relying on it.':'No matching county parcel was found, so the yellow square is the listed acreage drawn around the listing pin. Use "Pick a parcel" or "Outline plot" for the real shape.'}</span>`,'good');
+  lmsg(`<b>${esc(x.addr||'Listing')}</b><br>${x.acres?x.acres.toFixed(2)+' acres':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}${x.days!=null?' · '+x.days+' days listed':''}${x.agent?'<br>Agent: '+esc(x.agent)+(x.phone?' '+esc(x.phone):''):''}${x.mls?' · MLS '+esc(x.mls):''}<br>${links}<br><span class="hint">${x.parcel?'The yellow outline is an unbuilt county parcel next to the listing pin with about the listed acreage. Check it against the listing map before relying on it.':'No matching county parcel was found, so the yellow square is the listed acreage drawn around the listing pin. Use "Pick a parcel" or "Outline plot" for the real shape.'}</span>`,'good');
   run().then(()=>$('#report').scrollIntoView({behavior:'smooth',block:'start'}))}
 async function rankList(list,label){
   if(!ctr&&!list.length)return;
