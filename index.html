@@ -446,7 +446,7 @@ const sev={'Not limited':3,'Somewhat limited':2,'Very limited':1};
 const lkey=x=>x.link||x.addr||x.ll.join(',');
 function hasOf(x){return{...(x.has||{}),...(store.get('lpe-has',{})[lkey(x)]||{})}}
 const SEPTIC_PTS={installed:20,permit:18,'expired permit':15};
-function hasBonus(h){return (h.well===true||h.water?3:h.well==='permit'?1:0)+(h.power?3:0)+(h.driveway?2:0)+(h.graded?2:0)}
+function hasBonus(h){return (h.well===true||h.water?2:h.well==='permit'?1:0)+(h.power?2:0)+(h.driveway?1:0)+(h.graded?1:0)}
 function hasBadges(h){return[h.septic==='installed'?'septic installed':h.septic==='permit'?'septic permit':h.septic==='expired permit'?'old septic permit':'',h.well===true?'well':h.well==='permit'?'well permit':'',h.water?'water':'',h.power?'power':'',h.driveway?'driveway':'',h.graded?'graded site':''].filter(Boolean)}
 let curHas=null;
 function rateClass(r){return r==='Not limited'?'ok':r==='Very limited'?'bad':''}
