@@ -90,6 +90,7 @@ ol.top li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;pad
 ol.top li:hover,ol.top li:focus{background:var(--card);outline:none}
 ol.top li small{grid-column:2;color:var(--mute);font-size:13px}
 ol.top b{font-weight:700}
+.lmark.approx{border:2px dashed #fff;opacity:.8}.badge.warnb{background:#fbe3d6;color:#8a3412}
 .lmark{border-radius:50%;border:2px solid #fff;color:#fff;font:700 12px/22px Barlow,sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.5)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
@@ -338,6 +339,10 @@ async function parcelsNear(ll,meters){
   if(meters){q.distance=meters;q.units='esriSRUnit_Meter'}
   const r=await fetch(NCP+'/query?'+new URLSearchParams(q));
   const j=await r.json();if(j.error)throw new Error(j.error.message||'parcel query failed');return(j.features||[]).filter(f=>f.geometry?.rings?.length).map(parcelRing)}
+async function parcelByNo(no){const ids=String(no).split(/[,; ]+/).filter(v=>/^[\w.-]+$/.test(v));if(!ids.length)return null;
+  const r=await fetch(NCP+'/query?'+new URLSearchParams({where:`parno IN (${ids.map(v=>"'"+v+"'").join(',')})`,outFields:'parno,gisacres,siteadd,landval,parval,subdivisio,cntyname,struct',outSR:4326,returnGeometry:true,geometryPrecision:7,f:'json'}));
+  const j=await r.json();if(j.error)throw new Error(j.error.message||'parcel query failed');const all=(j.features||[]).filter(f=>f.geometry?.rings?.length).map(parcelRing);
+  if(!all.length)return null;const b=all.reduce((a,c)=>(c.a.gisacres||0)>(a.a.gisacres||0)?c:a);if(all.length>1)b.a={...b.a,gisacres:all.reduce((t,c)=>t+(c.a.gisacres||0),0)};return b}
 async function parcelAt(ll){return(await parcelsNear(ll))[0]||null}
 // a land listing's pin is often a little off, so look nearby for an unbuilt parcel whose recorded size matches the listing
 async function parcelFor(x){const c=(await parcelsNear(x.ll,x.acres?60:0)).filter(r=>r.a.struct!=='Y');
@@ -578,7 +583,7 @@ function lotSquare(x){const side=Math.sqrt((x.acres||1)/M2AC),P=proj(x.ll),h=sid
 async function screen(list,onStep){
   // real parcel shapes where the county publishes them and the acreage matches the listing
   onStep('Looking up parcel boundaries…');
-  await lim(list,6,async x=>{if(x.poly!==undefined)return;x.poly=null;try{const r=await parcelFor(x);if(r){x.poly=r.ring;x.parcel=r.a;if(!x.acres)x.acres=r.a.gisacres}}catch(e){}});
+  await lim(list,6,async x=>{if(x.poly!==undefined)return;x.poly=null;try{const r=x.parno?await parcelByNo(x.parno):await parcelFor(x);if(r){x.poly=r.ring;x.parcel=r.a;x.loc=x.parno?'parcel':'matched';x.ll=centroid(r.ring);if(!x.acres)x.acres=r.a.gisacres}}catch(e){}});
   // elevation: 7x7 grid over each lot's bounding box, batched
   const N=7,pts=[];list.forEach(x=>{const poly=x.poly||lotSquare(x),P=proj(x.ll),xy=poly.map(P.to);let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;xy.forEach(([a,b])=>{x0=Math.min(x0,a);y0=Math.min(y0,b);x1=Math.max(x1,a);y1=Math.max(y1,b)});
     const g={sx:(x1-x0)/(N-1),sy:(y1-y0)/(N-1),x0,y0,xy,poly};x._g=g;for(let j=0;j<N;j++)for(let i=0;i<N;i++)pts.push(P.from(x0+i*g.sx,y0+j*g.sy))});
@@ -613,19 +618,20 @@ function why(x){const q=x.q||{},t=q.t,out=[];if(x.parcel)out.push('real parcel')
   if(q.flood)out.push(t?`${Math.round(t.flood)}% in flood zone`:'flood zone on lot');if(q.wet)out.push('wetland on lot');
   const h=hasOf(x);if(q.septic&&!h.septic)out.push('septic soil: '+q.septic.toLowerCase());if(x.house)out.push('has a house');return out.join(' · ')}
 const TOP=70;
+const approx=x=>!x.loc||x.loc==='approx';
 function drawListings(){lstLyr.clearLayers();const only=$('#topOnly').checked;
-  listings.forEach((x,i)=>{if(only&&!(x.score>=TOP))return;const m=L.marker(x.ll,{icon:L.divIcon({className:'',html:`<div class="lmark" style="background:${scoreCol(x.score)};width:26px;height:26px;line-height:22px">${x.score??'?'}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).addTo(lstLyr);
-    m.bindTooltip(`${x.score??'–'} · ${x.acres?x.acres.toFixed(1)+' ac':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}`);m.on('click',()=>openListing(i))});
+  listings.forEach((x,i)=>{if(only&&!(x.score>=TOP))return;const m=L.marker(x.ll,{icon:L.divIcon({className:'',html:`<div class="lmark${approx(x)?' approx':''}" style="background:${scoreCol(x.score)};width:26px;height:26px;line-height:22px">${x.score??'?'}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).addTo(lstLyr);
+    m.bindTooltip(`${approx(x)?'Approximate spot · ':''}${x.score??'–'} · ${x.acres?x.acres.toFixed(1)+' ac':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}`);m.on('click',()=>openListing(i))});
   const ranked=listings.filter(x=>x.score!=null);$('#topOnlyRow').hidden=!ranked.length;
   const top=ranked.filter(x=>!only||x.score>=TOP).sort((a,b)=>b.score-a.score);
-  $('#top').innerHTML=top.map(x=>{const i=listings.indexOf(x);return`<li tabindex="0" data-i="${i}"><span class="pill ${x.score<55?'bad':x.score<75?'md':''}">${x.score}</span><span><b>${x.acres?x.acres.toFixed(1)+' ac':'? ac'}${x.price?' · $'+Math.round(x.price).toLocaleString():''}</b>${x.price&&x.acres?' <span class="hint">($'+Math.round(x.price/x.acres).toLocaleString()+'/ac)</span>':''}<br>${esc(x.addr||x.ll.map(v=>v.toFixed(4)).join(', '))}${x.status&&x.status!=='Active'&&x.status!=='Listed'?' <b>('+esc(x.status.toLowerCase())+')</b>':''}</span><small>${hasBadges(hasOf(x)).map(b=>`<span class="badge">${esc(b)}</span>`).join('')}${esc(why(x))}</small></li>`}).join('')+(only&&!top.length?'<li class="hint">No listings score 70 or more. Untick "Top picks only" to see them all.</li>':'');
+  $('#top').innerHTML=top.map(x=>{const i=listings.indexOf(x);return`<li tabindex="0" data-i="${i}"><span class="pill ${x.score<55?'bad':x.score<75?'md':''}">${x.score}</span><span><b>${x.acres?x.acres.toFixed(1)+' ac':'? ac'}${x.price?' · $'+Math.round(x.price).toLocaleString():''}</b>${x.price&&x.acres?' <span class="hint">($'+Math.round(x.price/x.acres).toLocaleString()+'/ac)</span>':''}<br>${esc(x.addr||x.ll.map(v=>v.toFixed(4)).join(', '))}${x.status&&x.status!=='Active'&&x.status!=='Listed'?' <b>('+esc(x.status.toLowerCase())+')</b>':''}</span><small>${approx(x)?'<span class="badge warnb">approximate spot</span>':''}${hasBadges(hasOf(x)).map(b=>`<span class="badge">${esc(b)}</span>`).join('')}${esc(why(x))}</small></li>`}).join('')+(only&&!top.length?'<li class="hint">No listings score 70 or more. Untick "Top picks only" to see them all.</li>':'');
 }
 $('#topOnly').onchange=drawListings;
 $('#top').onclick=e=>{const li=e.target.closest('li[data-i]');if(li)openListing(+li.dataset.i)};
 $('#top').onkeydown=e=>{if(e.key==='Enter')$('#top').onclick(e)};
 function openListing(i){const x=listings[i];setPlot(x.poly||lotSquare(x));if(x.parcel)showParcel(x.parcel);curHas=hasOf(x);const h=curHas;
   const links=[x.link?`<a href="${esc(x.link)}" target="_blank" rel="noopener">Open the listing</a>`:'',x.addr?`<a href="https://www.google.com/search?q=${encodeURIComponent(x.addr+' land for sale')}" target="_blank" rel="noopener">Find the listing online</a>`:''].filter(Boolean).join(' · ');
-  lmsg(`<b>${esc(x.addr||'Listing')}</b><br>${x.acres?x.acres.toFixed(2)+' acres':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}${x.days!=null?' · '+x.days+' days listed':''}${x.agent?'<br>Agent: '+esc(x.agent)+(x.phone?' '+esc(x.phone):''):''}${x.mls?' · MLS '+esc(x.mls):''}<br>${links}${x.note?'<br><span class="hint">From the listing: '+esc(x.note)+'</span>':''}<fieldset class="has" id="lHas" data-i="${i}"><legend>Already on the lot (tick what the listing says)</legend><label>Septic<select data-k="septic"><option value="">not said</option>${['installed','permit','expired permit'].map(v=>`<option${h.septic===v?' selected':''}>${v}</option>`).join('')}</select></label>${[['well','Well'],['water','Public water'],['power','Power'],['driveway','Driveway'],['graded','Graded site']].map(([k,t])=>`<label class="chk"><input type="checkbox" data-k="${k}"${h[k]?' checked':''}> ${t}</label>`).join('')}</fieldset><span class="hint">${x.parcel?'The yellow outline is an unbuilt county parcel next to the listing pin with about the listed acreage. Check it against the listing map before relying on it.':'No matching county parcel was found, so the yellow square is the listed acreage drawn around the listing pin. Use "Pick a parcel" or "Outline plot" for the real shape.'}</span>`,'good');
+  lmsg(`<b>${esc(x.addr||'Listing')}</b><br>${x.acres?x.acres.toFixed(2)+' acres':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}${x.days!=null?' · '+x.days+' days listed':''}${x.agent?'<br>Agent: '+esc(x.agent)+(x.phone?' '+esc(x.phone):''):''}${x.mls?' · MLS '+esc(x.mls):''}<br>${links}${x.note?'<br><span class="hint">From the listing: '+esc(x.note)+'</span>':''}<fieldset class="has" id="lHas" data-i="${i}"><legend>Already on the lot (tick what the listing says)</legend><label>Septic<select data-k="septic"><option value="">not said</option>${['installed','permit','expired permit'].map(v=>`<option${h.septic===v?' selected':''}>${v}</option>`).join('')}</select></label>${[['well','Well'],['water','Public water'],['power','Power'],['driveway','Driveway'],['graded','Graded site']].map(([k,t])=>`<label class="chk"><input type="checkbox" data-k="${k}"${h[k]?' checked':''}> ${t}</label>`).join('')}</fieldset><span class="hint">${x.loc==='parcel'?'The yellow outline is the county parcel named in the listing, so the spot and shape are from county records.':x.parcel?'The yellow outline is an unbuilt county parcel next to the listing pin with about the listed acreage. Check it against the listing map before relying on it.':approx(x)?'<b>Approximate spot.</b> This pin comes from the listing map or the road name, and those are often off by a few hundred feet or more. The yellow square is the listed acreage drawn there, so its score may not describe the real lot. Open the listing, find the lot, then use "Pick a parcel" on it.':'No matching county parcel was found, so the yellow square is the listed acreage drawn around the listing pin. Use "Pick a parcel" or "Outline plot" for the real shape.'}</span>`,'good');
   run().then(()=>$('#report').scrollIntoView({behavior:'smooth',block:'start'}))}
 $('#lstMsg').addEventListener('change',e=>{const f=e.target.closest('#lHas');if(!f)return;const x=listings[+f.dataset.i],k=e.target.dataset.k;
   const all=store.get('lpe-has',{}),o=all[lkey(x)]||{};o[k]=e.target.type==='checkbox'?e.target.checked:(e.target.value||null);all[lkey(x)]=o;store.set('lpe-has',all);
@@ -658,7 +664,7 @@ $('#mine').onclick=e=>{const t=e.target,m=store.get('lpe-mine',[]);
   if(t.dataset.clear){if(confirm('Remove all saved listings from this browser?')){store.set('lpe-mine',[]);renderMine()}return}
   if(t.dataset.p!=null){placeIdx=+t.dataset.p;map.getContainer().style.cursor='crosshair';status('Click where '+m[placeIdx].addr+' is. Open its listing link to see the spot.');return}
   if(t.dataset.d==null)return;m.splice(+t.dataset.d,1);store.set('lpe-mine',m);renderMine()};
-map.on('click',e=>{if(placeIdx==null)return;const m=store.get('lpe-mine',[]);if(m[placeIdx])m[placeIdx].ll=[e.latlng.lat,e.latlng.lng];store.set('lpe-mine',m);placeIdx=null;map.getContainer().style.cursor='';status('');renderMine()});
+map.on('click',e=>{if(placeIdx==null)return;const m=store.get('lpe-mine',[]);if(m[placeIdx]){m[placeIdx].ll=[e.latlng.lat,e.latlng.lng];m[placeIdx].loc='placed'}store.set('lpe-mine',m);placeIdx=null;map.getContainer().style.cursor='';status('');renderMine()});
 /* paste a results page: cards are read from their links (street from the link) and text (price, acres, town) */
 const titleCase=w=>w.replace(/\b[a-z]/g,c=>c.toUpperCase()).replace(/\b(Nc|Tn|Ga|Sc|Va)\b/g,c=>c.toUpperCase());
 function parseCards(html,text){const cards=new Map();
@@ -677,21 +683,21 @@ $('#pasteL').addEventListener('paste',async e=>{e.preventDefault();const cd=e.cl
   const m=store.get('lpe-mine',[]),seen=new Set(m.map(x=>x.link||x.addr));let added=0,placed=0;$('#pasteMsg').textContent=`Reading ${cards.length} listings…`;
   for(const c of cards){if(seen.has(c.link||c.addr))continue;let ll=null;
     if(c.street){try{const r=await find({SingleLine:c.addr});const b=r[0];if(b&&b.score>=90&&!/Locality|Postal|PostalExt/.test(b.attributes?.Addr_type||''))ll=[b.location.y,b.location.x]}catch(err){}}
-    if(ll)placed++;m.push({ll,addr:c.addr,acres:c.acres,price:c.price,link:c.link,status:c.status,house:c.house});seen.add(c.link||c.addr);added++}
+    if(ll)placed++;m.push({ll,loc:ll?'address':null,addr:c.addr,acres:c.acres,price:c.price,link:c.link,status:c.status,house:c.house});seen.add(c.link||c.addr);added++}
   store.set('lpe-mine',m);renderMine();
   $('#pasteMsg').textContent=`Added ${added} listings (${cards.length-added} were already saved). ${placed} were placed from their street address.${added-placed?` ${added-placed} have no street in the listing, so use "Place on map" on each one (the listing's own map shows where).`:''} Press "Find and rank plots" to rank them.`});
 $('#addL').addEventListener('submit',async e=>{e.preventDefault();const a=$('#aAddr').value.trim();if(!a)return;let ll=null;
   const mm=a.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
-  if(mm)ll=[+mm[1],+mm[2]];else{try{const c=await find({SingleLine:a});if(c[0])ll=[c[0].location.y,c[0].location.x]}catch(err){}}
+  let loc='placed';if(mm)ll=[+mm[1],+mm[2]];else{try{const c=await find({SingleLine:a});if(c[0]){ll=[c[0].location.y,c[0].location.x];loc=/PointAddress|Subaddress|StreetAddress/.test(c[0].attributes?.Addr_type||'')?'address':'approx'}}catch(err){}}
   if(!ll){lmsg('Could not find that address. Try adding the town and state, or paste coordinates.','warn');return}
-  const m=store.get('lpe-mine',[]);m.unshift({ll,addr:a,acres:+$('#aAc').value||null,price:+$('#aPr').value||null,link:/^https?:\/\//.test($('#aLink').value)?$('#aLink').value:'',has:{septic:$('#aSep').value||null,well:$('#aWell').checked,power:$('#aPow').checked,driveway:$('#aDrv').checked}});store.set('lpe-mine',m);
+  const m=store.get('lpe-mine',[]);m.unshift({ll,loc,addr:a,acres:+$('#aAc').value||null,price:+$('#aPr').value||null,link:/^https?:\/\//.test($('#aLink').value)?$('#aLink').value:'',has:{septic:$('#aSep').value||null,well:$('#aWell').checked,power:$('#aPow').checked,driveway:$('#aDrv').checked}});store.set('lpe-mine',m);
   ['#aAddr','#aAc','#aPr','#aLink','#aSep'].forEach(s=>$(s).value='');['#aWell','#aPow','#aDrv'].forEach(s=>$(s).checked=false);renderMine();lmsg('Added. Press "Find and rank plots" to rank your saved listings.','good')});
 renderMine();
 let found=[];
 (async()=>{try{const r=await fetch('listings.json',{cache:'no-cache'});if(!r.ok)return;const j=await r.json();const geo=store.get('lpe-geo',{});
   const out=[];for(const x of (j.listings||[])){let ll=isFinite(x.lat)&&isFinite(x.lon)?[+x.lat,+x.lon]:geo[x.addr];
-    if(!ll&&x.addr){try{const c=await find({SingleLine:x.addr});if(c[0]&&c[0].score>=90){ll=[c[0].location.y,c[0].location.x];geo[x.addr]=ll}}catch(e){}}
-    if(ll)out.push({ll,addr:String(x.addr||''),acres:+x.acres||null,price:+x.price||null,link:/^https?:\/\//.test(x.link||'')?x.link:'',status:String(x.status||''),has:x.has&&typeof x.has==='object'?x.has:null,note:String(x.note||'')})}
+    let loc=ll?'approx':null;if(!ll&&x.addr){try{const c=await find({SingleLine:x.addr});if(c[0]&&c[0].score>=90){ll=[c[0].location.y,c[0].location.x];geo[x.addr]=ll;loc=/PointAddress|Subaddress|StreetAddress/.test(c[0].attributes?.Addr_type||'')?'address':'approx'}}catch(e){}}
+    if(ll)out.push({ll,addr:String(x.addr||''),acres:+x.acres||null,price:+x.price||null,link:/^https?:\/\//.test(x.link||'')?x.link:'',status:String(x.status||''),has:x.has&&typeof x.has==='object'?x.has:null,note:String(x.note||''),parno:/^[\w ,.-]+$/.test(x.parno||'')?x.parno:'',loc:loc||'approx'})}
   store.set('lpe-geo',geo);found=out;
   $('#foundInfo').textContent=out.length?`${out.length} listings found by Claude (${j.search||''}, updated ${j.updated||''}) are included when you press Find.`:''}catch(e){}})();
 $('#bCsv').onclick=async()=>{const list=parseCsv($('#csv').value);if(!list.length){lmsg('No rows with lat and lon found in the pasted text.','warn');return}

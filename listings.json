@@ -15,7 +15,8 @@
     "septic": "permit",
     "well": "permit"
    },
-   "note": "5-bedroom septic permit and well permit in place"
+   "note": "5-bedroom septic permit and well permit in place",
+   "parno": "6576521056"
   },
   {
    "addr": "Little Fawn Lot 13, Buckhead Estates, Franklin, NC 28734",
@@ -29,7 +30,8 @@
     "septic": "installed",
     "power": true
    },
-   "note": "3-bedroom septic and underground power are in"
+   "note": "3-bedroom septic and underground power are in",
+   "parno": "6577310122"
   },
   {
    "addr": "25-26 Cliff View Dr, Franklin, NC 28734",
@@ -53,28 +55,52 @@
    "acres": 8.12,
    "price": 225000,
    "status": "Active",
-   "link": "https://www.landsearch.com/properties/sylva-rd-franklin-nc-28734/5549126"
+   "link": "https://www.landsearch.com/properties/sylva-rd-franklin-nc-28734/5549126",
+   "parno": "6595761081"
   },
   {
    "addr": "Jonquil Woods Rd, Franklin, NC 28734",
    "acres": 3.15,
    "price": 89900,
    "status": "Active",
-   "link": "https://www.landsearch.com/properties/franklin-nc-28734/4481622"
+   "link": "https://www.landsearch.com/properties/jonquil-woods-rd-franklin-nc-28734/5661691",
+   "lat": 35.1108,
+   "lon": -83.4333,
+   "parno": "6572459028",
+   "has": {
+    "water": true
+   },
+   "note": "Shared well water available"
   },
   {
    "addr": "Christy Dr, Franklin, NC 28734",
    "acres": 2.12,
    "price": 59000,
    "status": "Active",
-   "link": "https://www.landsearch.com/properties/franklin-nc-28734/4481622"
+   "link": "https://www.landsearch.com/properties/christy-dr-franklin-nc-28734/5726677",
+   "lat": 35.120632,
+   "lon": -83.35315,
+   "parno": "6592980013",
+   "has": {
+    "septic": "permit",
+    "well": "permit"
+   },
+   "note": "New septic and well permits, good for five years"
   },
   {
    "addr": "Carson Cove Rd, Franklin, NC 28734",
-   "acres": 33.3,
+   "acres": 33.25,
    "price": 249000,
    "status": "Active",
-   "link": "https://www.landsearch.com/properties/franklin-nc-28734/4481622"
+   "link": "https://www.landsearch.com/properties/carson-cove-rd-franklin-nc-28734/5623221",
+   "lat": 35.2145,
+   "lon": -83.4505,
+   "parno": "6575291217",
+   "has": {
+    "power": true,
+    "graded": true
+   },
+   "note": "Underground power run through much of it; graded roads and several build sites"
   },
   {
    "addr": "Stonebrook Farm Lot 2, Franklin, NC 28734",
@@ -87,7 +113,8 @@
    "has": {
     "water": true
    },
-   "note": "Community shared well, tap fee already paid"
+   "note": "Community shared well, tap fee already paid",
+   "parno": "6597351244"
   },
   {
    "addr": "138 Turkey Hollow Rd, Franklin, NC 28734",
@@ -102,7 +129,8 @@
     "power": true,
     "water": true
    },
-   "note": "Two septic systems in the ground, water and power; has a double-wide and workshop"
+   "note": "Two septic systems in the ground, water and power; has a double-wide and workshop",
+   "parno": "6594603854"
   },
   {
    "addr": "Cliff View Dr Lot 12, Franklin, NC 28734",
@@ -119,7 +147,8 @@
     "driveway": true,
     "graded": true
    },
-   "note": "Underground power in; septic and well permits from 2024"
+   "note": "Underground power in; septic and well permits from 2024",
+   "parno": "7501705076"
   },
   {
    "addr": "Berry Cove Rd Lot 9, Franklin, NC 28734",
@@ -147,7 +176,8 @@
    "has": {
     "power": true
    },
-   "note": "Underground utilities and private roads"
+   "note": "Underground utilities and private roads",
+   "parno": "6562956430"
   },
   {
    "addr": "Lots 22 & 23 off SR 1124, Otto, NC 28763",
@@ -156,7 +186,8 @@
    "lat": 35.096956,
    "lon": -83.417899,
    "link": "https://www.landsearch.com/properties/otto-nc-28763/5551312",
-   "status": "Active"
+   "status": "Active",
+   "parno": "6571898521"
   },
   {
    "addr": "1006 Davis Rd, Otto, NC 28763",
@@ -172,7 +203,8 @@
     "power": true,
     "driveway": true
    },
-   "note": "Well, septic and power installed; an RV with a covered deck is on it"
+   "note": "Well, septic and power installed; an RV with a covered deck is on it",
+   "parno": "6488255333"
   }
  ]
 }
