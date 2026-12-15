@@ -1,16 +1,178 @@
 {
-  "updated": "2026-12-14",
-  "search": "Land for sale within about 15 miles of Franklin, NC (Macon County)",
-  "note": "Collected by Claude from public listing pages found through web search. Prices and status change; check the link before acting.",
-  "listings": [
-    {"addr":"Willow Pond Lots 1-2, Franklin, NC 28734","lat":35.2178,"lon":-83.4358,"acres":5,"price":60000,"status":"Active","link":"https://www.landsearch.com/properties/franklin-nc-28734/5683126"},
-    {"addr":"Little Fawn Lot 13, Buckhead Estates, Franklin, NC 28734","lat":35.2376,"lon":-83.4467,"acres":3.1,"price":75000,"status":"Active","link":"https://www.landsearch.com/properties/franklin-nc-28734/5107389"},
-    {"addr":"25-26 Cliff View Dr, Franklin, NC 28734","lat":35.074,"lon":-83.3211,"acres":9.09,"price":100000,"status":"Active","link":"https://www.landsearch.com/properties/franklin-nc-28734/5709255"},
-    {"addr":"Sylva Rd, Franklin, NC 28734","lat":35.1865,"lon":-83.3589,"acres":8.12,"price":225000,"status":"Active","link":"https://www.landsearch.com/properties/sylva-rd-franklin-nc-28734/5549126"},
-    {"addr":"Jonquil Woods Rd, Franklin, NC 28734","acres":3.15,"price":89900,"status":"Active","link":"https://www.landsearch.com/properties/franklin-nc-28734/4481622"},
-    {"addr":"Christy Dr, Franklin, NC 28734","acres":2.12,"price":59000,"status":"Active","link":"https://www.landsearch.com/properties/franklin-nc-28734/4481622"},
-    {"addr":"Carson Cove Rd, Franklin, NC 28734","acres":33.3,"price":249000,"status":"Active","link":"https://www.landsearch.com/properties/franklin-nc-28734/4481622"},
-    {"addr":"Stonebrook Farm Lot 2, Franklin, NC 28734","lat":35.2057,"lon":-83.3502,"acres":1.28,"price":64900,"status":"Active","link":"https://www.landsearch.com/properties/franklin-nc-28734/5545270"},
-    {"addr":"138 Turkey Hollow Rd, Franklin, NC 28734","lat":35.1575,"lon":-83.3626,"acres":38.04,"price":849000,"status":"Active","link":"https://www.landsearch.com/properties/138-turkey-hollow-rd-franklin-nc-28734/5324020"}
-  ]
+ "updated": "2026-12-15",
+ "search": "Land for sale within about 15 miles of Franklin, NC (Macon County)",
+ "note": "Gathered from web searches and the individual listing pages they returned. Search engines miss many current listings, so paste a LandSearch results page into the evaluator for the full set.",
+ "listings": [
+  {
+   "addr": "Willow Pond Lots 1-2, Franklin, NC 28734",
+   "lat": 35.2178,
+   "lon": -83.4358,
+   "acres": 5,
+   "price": 60000,
+   "status": "Active",
+   "link": "https://www.landsearch.com/properties/franklin-nc-28734/5683126",
+   "has": {
+    "septic": "permit",
+    "well": "permit"
+   },
+   "note": "5-bedroom septic permit and well permit in place"
+  },
+  {
+   "addr": "Little Fawn Lot 13, Buckhead Estates, Franklin, NC 28734",
+   "lat": 35.2376,
+   "lon": -83.4467,
+   "acres": 3.1,
+   "price": 75000,
+   "status": "Active",
+   "link": "https://www.landsearch.com/properties/franklin-nc-28734/5107389",
+   "has": {
+    "septic": "installed",
+    "power": true
+   },
+   "note": "3-bedroom septic and underground power are in"
+  },
+  {
+   "addr": "25-26 Cliff View Dr, Franklin, NC 28734",
+   "lat": 35.074,
+   "lon": -83.3211,
+   "acres": 9.09,
+   "price": 100000,
+   "status": "Active",
+   "link": "https://www.landsearch.com/properties/franklin-nc-28734/5709255",
+   "has": {
+    "septic": "expired permit",
+    "power": true,
+    "driveway": true
+   },
+   "note": "Earlier septic permit, now expired; power and road access"
+  },
+  {
+   "addr": "Sylva Rd, Franklin, NC 28734",
+   "lat": 35.1865,
+   "lon": -83.3589,
+   "acres": 8.12,
+   "price": 225000,
+   "status": "Active",
+   "link": "https://www.landsearch.com/properties/sylva-rd-franklin-nc-28734/5549126"
+  },
+  {
+   "addr": "Jonquil Woods Rd, Franklin, NC 28734",
+   "acres": 3.15,
+   "price": 89900,
+   "status": "Active",
+   "link": "https://www.landsearch.com/properties/franklin-nc-28734/4481622"
+  },
+  {
+   "addr": "Christy Dr, Franklin, NC 28734",
+   "acres": 2.12,
+   "price": 59000,
+   "status": "Active",
+   "link": "https://www.landsearch.com/properties/franklin-nc-28734/4481622"
+  },
+  {
+   "addr": "Carson Cove Rd, Franklin, NC 28734",
+   "acres": 33.3,
+   "price": 249000,
+   "status": "Active",
+   "link": "https://www.landsearch.com/properties/franklin-nc-28734/4481622"
+  },
+  {
+   "addr": "Stonebrook Farm Lot 2, Franklin, NC 28734",
+   "lat": 35.2057,
+   "lon": -83.3502,
+   "acres": 1.28,
+   "price": 64900,
+   "status": "Active",
+   "link": "https://www.landsearch.com/properties/franklin-nc-28734/5545270",
+   "has": {
+    "water": true
+   },
+   "note": "Community shared well, tap fee already paid"
+  },
+  {
+   "addr": "138 Turkey Hollow Rd, Franklin, NC 28734",
+   "lat": 35.1575,
+   "lon": -83.3626,
+   "acres": 38.04,
+   "price": 849000,
+   "status": "Active",
+   "link": "https://www.landsearch.com/properties/138-turkey-hollow-rd-franklin-nc-28734/5324020",
+   "has": {
+    "septic": "installed",
+    "power": true,
+    "water": true
+   },
+   "note": "Two septic systems in the ground, water and power; has a double-wide and workshop"
+  },
+  {
+   "addr": "Cliff View Dr Lot 12, Franklin, NC 28734",
+   "acres": 4,
+   "price": 40000,
+   "lat": 35.1532,
+   "lon": -83.4494,
+   "link": "https://www.landsearch.com/properties/cliff-view-dr-franklin-nc-28734/5702027",
+   "status": "Active",
+   "has": {
+    "septic": "permit",
+    "well": "permit",
+    "power": true,
+    "driveway": true,
+    "graded": true
+   },
+   "note": "Underground power in; septic and well permits from 2024"
+  },
+  {
+   "addr": "Berry Cove Rd Lot 9, Franklin, NC 28734",
+   "acres": 2.69,
+   "price": 49000,
+   "lat": 35.2105,
+   "lon": -83.3034,
+   "link": "https://www.landsearch.com/properties/berry-cove-rd-franklin-nc-28734/5453683",
+   "status": "Active",
+   "has": {
+    "septic": "expired permit",
+    "power": true,
+    "graded": true
+   },
+   "note": "Expired 3-bedroom septic permit in the documents"
+  },
+  {
+   "addr": "Eagle Pt Lot 7, Franklin, NC 28734",
+   "acres": 3.71,
+   "price": 60000,
+   "lat": 35.110472,
+   "lon": -83.449461,
+   "link": "https://www.landsearch.com/properties/eagle-pt-franklin-nc-28734/5182966",
+   "status": "Active",
+   "has": {
+    "power": true
+   },
+   "note": "Underground utilities and private roads"
+  },
+  {
+   "addr": "Lots 22 & 23 off SR 1124, Otto, NC 28763",
+   "acres": 4.04,
+   "price": 115000,
+   "lat": 35.096956,
+   "lon": -83.417899,
+   "link": "https://www.landsearch.com/properties/otto-nc-28763/5551312",
+   "status": "Active"
+  },
+  {
+   "addr": "1006 Davis Rd, Otto, NC 28763",
+   "acres": 2.64,
+   "price": 199900,
+   "lat": 35.0032,
+   "lon": -83.4015,
+   "link": "https://www.landsearch.com/properties/1006-davis-rd-otto-nc-28763/5376515",
+   "status": "Active",
+   "has": {
+    "septic": "installed",
+    "well": true,
+    "power": true,
+    "driveway": true
+   },
+   "note": "Well, septic and power installed; an RV with a covered deck is on it"
+  }
+ ]
 }

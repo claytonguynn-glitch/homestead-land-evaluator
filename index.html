@@ -66,6 +66,10 @@ table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;p
 .saved li{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .saved{list-style:none;padding:0;margin:0}.saved li span{flex:1}
 .pill{display:inline-block;min-width:2.6em;text-align:center;padding:2px 8px;border-radius:12px;font-weight:700;background:var(--pine2);color:#fff}
+.chk{display:flex;gap:6px;align-items:center;font-weight:400}.chk input{width:auto;margin:0}
+fieldset.has{border:1px solid var(--line);border-radius:8px;padding:6px 10px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}fieldset.has legend{font-size:.85em;padding:0 4px}fieldset.has select{width:auto;margin-left:4px}
+.paste{min-height:3.2em;max-height:8em;overflow:auto;border:1px dashed var(--line);border-radius:8px;padding:8px;font-size:.85em;background:#fff}.paste:empty:before{content:attr(data-ph);color:#999}
+.badge{display:inline-block;font-size:.78em;padding:0 6px;border-radius:9px;background:#e3efe6;color:#1f5133;margin-right:3px}
 .pill.bad{background:var(--flag)}.pill.md{background:var(--lum);color:#1d1a0e}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--mute);margin:6px 0}.legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:4px;vertical-align:-1px}
 #status{position:absolute;z-index:900;left:50%;transform:translateX(-50%);top:10px;background:var(--ink);color:var(--bg);padding:6px 14px;border-radius:20px;font-size:14px;display:none;pointer-events:none}
@@ -112,6 +116,7 @@ ol.top b{font-weight:700}
       <div class="row"><button class="go" id="bFind">Find and rank plots</button></div>
       <p class="hint" id="foundInfo"></p>
       <div id="lstMsg"></div>
+      <label class="chk" id="topOnlyRow" hidden><input type="checkbox" id="topOnly"> Top picks only (score 70 and up)</label>
       <ol class="top" id="top"></ol>
       <details class="src"><summary>Listing sources</summary>
         <p class="hint">For-sale listings come from <a href="https://www.rentcast.io/api" target="_blank" rel="noopener">RentCast</a>, which carries MLS land listings. Its free plan has 50 searches a month, and each "Find" uses one search. Repeat searches within a day reuse saved results. Paste your API key below. It stays saved in this browser only.</p>
@@ -124,9 +129,17 @@ ol.top b{font-weight:700}
           <label>Acres<input id="aAc" type="number" step="0.1" min="0.1"></label>
           <label>Price $<input id="aPr" type="number" step="1000" min="0"></label>
           <label style="grid-column:1/-1">Listing link<input id="aLink" type="url" placeholder="https://…"></label>
+          <fieldset class="has" style="grid-column:1/-1"><legend>Already on the lot, per the listing</legend>
+            <label>Septic<select id="aSep"><option value="">not said</option><option value="installed">installed</option><option value="permit">permit</option><option value="expired permit">expired permit</option></select></label>
+            <label class="chk"><input type="checkbox" id="aWell"> Well or water</label><label class="chk"><input type="checkbox" id="aPow"> Power</label><label class="chk"><input type="checkbox" id="aDrv"> Driveway</label>
+          </fieldset>
           <button class="pine" type="submit">Add listing</button>
         </form>
         <ul class="saved" id="mine"></ul>
+        <h3>Paste a whole results page</h3>
+        <p class="hint">Search sites miss a lot of listings, so this is the way to see everything. On <a href="https://www.landsearch.com/properties" target="_blank" rel="noopener">LandSearch</a>, search your town and filter by size. Select the listing cards (or press Ctrl+A), copy, and paste here. Each card's link is read for its street address. Cards with no street are listed for you to place with one click on the map.</p>
+        <div id="pasteL" class="paste" contenteditable="true" role="textbox" aria-label="Paste listings here" data-ph="Paste the copied results here"></div>
+        <p class="hint" id="pasteMsg"></p>
         <p class="hint">Or paste several listings (LandWatch, Zillow, a realtor's email) as CSV with columns <code>lat,lon,acres,price,address,link</code>.</p>
         <textarea id="csv" rows="4" placeholder="lat,lon,acres,price,address,link"></textarea>
         <div class="row"><button id="bCsv">Rank pasted listings</button></div>
@@ -333,7 +346,7 @@ function showParcel(a){const bits=[a.parno?'Parcel '+a.parno:'',a.gisacres?a.gis
   $('#plotInfo').textContent+=' · '+bits.join(' · ')}
 function readHouse(){return{w:+$('#hw').value||24,d:+$('#hd').value||32,rot:+$('#hr').value||0,c:house?.c}}
 ['#hw','#hd','#hr'].forEach(s=>$(s).addEventListener('input',()=>{if(house){house={...readHouse(),c:house.c};drawHouse()}}));
-function setPlot(p){pin.clearLayers();plot=p;result=null;heatLyr.clearLayers();hitLyr.clearLayers();house={...readHouse(),c:centroid(p)};store.set('lpe-plot',plot);drawPlot();drawHouse();map.fitBounds(L.polygon(p).getBounds(),{padding:[30,30],maxZoom:18})}
+function setPlot(p){pin.clearLayers();curHas=null;plot=p;result=null;heatLyr.clearLayers();hitLyr.clearLayers();house={...readHouse(),c:centroid(p)};store.set('lpe-plot',plot);drawPlot();drawHouse();map.fitBounds(L.polygon(p).getBounds(),{padding:[30,30],maxZoom:18})}
 function drawPlot(){plotLyr.clearLayers();if(!plot){$('#plotInfo').textContent='No plot yet.';return}
   L.polygon(plot,{color:'#f2c14e',weight:3,fill:false,interactive:false}).addTo(plotLyr);
   const P=proj(plot[0]),xy=plot.map(P.to),a=area(xy);let per=0;xy.forEach((p,i)=>{const q=xy[(i+1)%xy.length];per+=Math.hypot(q[0]-p[0],q[1]-p[1])});
@@ -428,6 +441,13 @@ async function run(){
   render(result);$('#bRun').disabled=false;$('#bSave').disabled=false;status('');
 }
 const sev={'Not limited':3,'Somewhat limited':2,'Very limited':1};
+/* what a listing says is already on the lot; ticks you make override what Claude found */
+const lkey=x=>x.link||x.addr||x.ll.join(',');
+function hasOf(x){return{...(x.has||{}),...(store.get('lpe-has',{})[lkey(x)]||{})}}
+const SEPTIC_PTS={installed:20,permit:18,'expired permit':15};
+function hasBonus(h){return (h.well===true||h.water?3:h.well==='permit'?1:0)+(h.power?3:0)+(h.driveway?2:0)+(h.graded?2:0)}
+function hasBadges(h){return[h.septic==='installed'?'septic installed':h.septic==='permit'?'septic permit':h.septic==='expired permit'?'old septic permit':'',h.well===true?'well':h.well==='permit'?'well permit':'',h.water?'water':'',h.power?'power':'',h.driveway?'driveway':'',h.graded?'graded site':''].filter(Boolean)}
+let curHas=null;
 function rateClass(r){return r==='Not limited'?'ok':r==='Very limited'?'bad':''}
 function render(R){
   const{g,flood,wet,soil,padZ,where,errs,floodHz,wetHz}=R,P=g?g.P:proj(plot[0]),ring=plot.map(P.to),acres=area(ring)*M2AC;
@@ -460,12 +480,12 @@ function render(R){
   const ba=T?Math.min(1,T.buildAc/(+$('#need').value||1.5)):null;F.push(['Usable land',ba==null?null:Math.round(15*ba),15]);
   const fl=flood==null?null:padFlood&&padFlood.a.SFHA_TF==='T'?0:floodHz.some(h=>h.a.SFHA_TF==='T')?13:floodHz.length?17:20;F.push(['Flood risk',fl,20]);
   const we=wet==null?null:padWet?0:wetHz.length?7:10;F.push(['Wetlands',we,10]);
-  const sp=soil==null||!soil.length?null:[0,4,13,20][septicBest];F.push(['Septic soils',sp,20]);
+  const H=curHas||{},sp0=soil==null||!soil.length?null:[0,4,13,20][septicBest],sp=SEPTIC_PTS[H.septic]!=null?Math.max(sp0??0,SEPTIC_PTS[H.septic]):sp0;F.push([H.septic==='installed'?'Septic (installed)':'Septic soils',sp,20]);
   const dw=under?.dwell?[0,3,7,10][sev[under.dwell]||0]:null;F.push(['Foundation soil',dw,10]);
   if(padFlood&&padFlood.a.SFHA_TF==='T')deal.push(`The house spot sits in FEMA flood zone ${padFlood.a.FLD_ZONE}${/floodway/i.test(padFlood.a.ZONE_SUBTY||'')?' floodway, where building is usually not allowed':''}. A mortgage will require flood insurance.`);
   if(padWet)deal.push(`The house spot overlaps a mapped ${padWet.a.WETLAND_TYPE.toLowerCase()}. Filling wetlands usually needs an Army Corps permit.`);
-  if(soil&&soil.length&&septicBest===1)deal.push('Every soil on the plot is rated very limited for a standard septic field. Expect an engineered system (mound or drip), which costs a lot more, or confirm with a perc test.');
-  const have=F.filter(f=>f[1]!=null),score=have.length?Math.round(100*have.reduce((a,f)=>a+f[1],0)/have.reduce((a,f)=>a+f[2],0)):null;
+  if(soil&&soil.length&&septicBest===1&&!SEPTIC_PTS[H.septic])deal.push('Every soil on the plot is rated very limited for a standard septic field. Expect an engineered system (mound or drip), which costs a lot more, or confirm with a perc test.');
+  const have=F.filter(f=>f[1]!=null),bonus=hasBonus(H),score=have.length?Math.min(100,Math.round(100*have.reduce((a,f)=>a+f[1],0)/have.reduce((a,f)=>a+f[2],0))+bonus):null;
   const verdict=deal.length?'Deal-breaker to check first':score>=80?'Strong fit for the build':score>=65?'Workable with some site work':score>=45?'Marginal: costly to build here':'Poor fit';
   R.score=score;R.verdict=verdict;R.acres=acres;
   const ap=['north','northeast','east','southeast','south','southwest','west','northwest'][Math.round((T?.dir||0)/45)%8];
@@ -475,6 +495,7 @@ function render(R){
   $('#report').innerHTML=`
   <div class="score ${deal.length||score<45?'bad':''}"><b>${score??'–'}</b><div><strong>${esc(verdict)}</strong><p>${acres.toFixed(2)} acres${W?' · '+esc(W):''} · house at ${ll}</p></div></div>
   ${deal.map(d=>`<div class="warn">${esc(d)}</div>`).join('')}
+  ${hasBadges(H).length?`<div class="good"><b>Already on the lot, per the listing:</b> ${esc(hasBadges(H).join(', '))}.${H.septic?(H.septic==='installed'?' The septic score uses the installed system instead of the soil rating. Ask the county health department for its permit, bedroom count and condition.':H.septic==='permit'?' A septic permit means the soil already passed the county test, so the soil-rating penalty is lifted. Check the bedroom count and that it is still valid.':' An expired permit means the soil passed once. It usually needs renewing, so the penalty is mostly lifted.'):''}${bonus?` Adds ${bonus} points for ready utilities.`:''}${soil&&soil.length&&septicBest===1&&H.septic?' Steep or rocky ground still counts against the house site.':''}</div>`:''}
   ${F.map(([n,v,m])=>`<div class="f"><span>${n}</span><span class="tr"><i class="${cls(v==null?null:v/m)}" style="width:${v==null?0:100*v/m}%"></i></span><span class="v">${v==null?'n/a':v+'/'+m}</span></div>`).join('')}
   <h3>Terrain from lidar</h3>
   ${pad?`<div class="kv"><div><span>Fall across house</span><b>${pad.drop.toFixed(1)} ft</b></div><div><span>House elevation</span><b>${Math.round(pad.elev).toLocaleString()} ft</b></div>${T?`<div><span>Plot relief</span><b>${Math.round(T.max-T.min)} ft</b></div><div><span>Faces</span><b>${ap}</b></div>`:''}</div>`:''}
@@ -579,33 +600,42 @@ async function screen(list,onStep){
     const so=soil?.find(r=>+r.id===k);
     x.q={t,flood:fl==null?null:fh.length>0,wet:wt==null?null:wh.length>0,septic:so?.septic||null,soil:so?.muname||null};
     const pad=t?Math.min(25,Math.max(0,25-(t.best*0.11*FT-1)*4)):null; // ~11 m footprint diagonal
-    const parts=[[pad,25],[t?20*Math.min(1,t.ok/60):null,20],[x.q.flood==null?null:t?20*(1-Math.min(1,t.flood/50)):(x.q.flood?8:20),20],[x.q.wet==null?null:t?15*(1-Math.min(1,t.wet/40)):(x.q.wet?7:15),15],[x.q.septic?[0,4,13,20][sev[x.q.septic]||0]:null,20]];
-    const have=parts.filter(p=>p[0]!=null);x.score=have.length?Math.round(100*have.reduce((a,p)=>a+p[0],0)/have.reduce((a,p)=>a+p[1],0)):null;
+    x._parts=[[pad,25],[t?20*Math.min(1,t.ok/60):null,20],[x.q.flood==null?null:t?20*(1-Math.min(1,t.flood/50)):(x.q.flood?8:20),20],[x.q.wet==null?null:t?15*(1-Math.min(1,t.wet/40)):(x.q.wet?7:15),15]];
+    x.score=finalScore(x);
   });
 }
+function finalScore(x){if(!x._parts)return null;const h=hasOf(x),soilPts=x.q?.septic?[0,4,13,20][sev[x.q.septic]||0]:null;
+  const sp=SEPTIC_PTS[h.septic]!=null?Math.max(soilPts??0,SEPTIC_PTS[h.septic]):soilPts;
+  const have=x._parts.concat([[sp,20]]).filter(p=>p[0]!=null);return have.length?Math.min(100,Math.round(100*have.reduce((a,p)=>a+p[0],0)/have.reduce((a,p)=>a+p[1],0))+hasBonus(h)):null}
 function why(x){const q=x.q||{},t=q.t,out=[];if(x.parcel)out.push('real parcel');
   if(t)out.push(t.ok>=60?`${Math.round(t.ok)}% gentle ground`:`only ${Math.round(t.ok)}% under 15% slope`);
   if(q.flood)out.push(t?`${Math.round(t.flood)}% in flood zone`:'flood zone on lot');if(q.wet)out.push('wetland on lot');
-  if(q.septic)out.push('septic: '+q.septic.toLowerCase());return out.join(' · ')}
-function drawListings(){lstLyr.clearLayers();
-  listings.forEach((x,i)=>{const m=L.marker(x.ll,{icon:L.divIcon({className:'',html:`<div class="lmark" style="background:${scoreCol(x.score)};width:26px;height:26px;line-height:22px">${x.score??'?'}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).addTo(lstLyr);
+  const h=hasOf(x);if(q.septic&&!h.septic)out.push('septic soil: '+q.septic.toLowerCase());if(x.house)out.push('has a house');return out.join(' · ')}
+const TOP=70;
+function drawListings(){lstLyr.clearLayers();const only=$('#topOnly').checked;
+  listings.forEach((x,i)=>{if(only&&!(x.score>=TOP))return;const m=L.marker(x.ll,{icon:L.divIcon({className:'',html:`<div class="lmark" style="background:${scoreCol(x.score)};width:26px;height:26px;line-height:22px">${x.score??'?'}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).addTo(lstLyr);
     m.bindTooltip(`${x.score??'–'} · ${x.acres?x.acres.toFixed(1)+' ac':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}`);m.on('click',()=>openListing(i))});
-  const top=listings.filter(x=>x.score!=null).sort((a,b)=>b.score-a.score).slice(0,10);
-  $('#top').innerHTML=top.map(x=>{const i=listings.indexOf(x);return`<li tabindex="0" data-i="${i}"><span class="pill ${x.score<55?'bad':x.score<75?'md':''}">${x.score}</span><span><b>${x.acres?x.acres.toFixed(1)+' ac':'? ac'}${x.price?' · $'+Math.round(x.price).toLocaleString():''}</b>${x.price&&x.acres?' <span class="hint">($'+Math.round(x.price/x.acres).toLocaleString()+'/ac)</span>':''}<br>${esc(x.addr||x.ll.map(v=>v.toFixed(4)).join(', '))}${x.status&&x.status!=='Active'&&x.status!=='Listed'?' <b>('+esc(x.status.toLowerCase())+')</b>':''}</span><small>${esc(why(x))}</small></li>`}).join('');
+  const ranked=listings.filter(x=>x.score!=null);$('#topOnlyRow').hidden=!ranked.length;
+  const top=ranked.filter(x=>!only||x.score>=TOP).sort((a,b)=>b.score-a.score);
+  $('#top').innerHTML=top.map(x=>{const i=listings.indexOf(x);return`<li tabindex="0" data-i="${i}"><span class="pill ${x.score<55?'bad':x.score<75?'md':''}">${x.score}</span><span><b>${x.acres?x.acres.toFixed(1)+' ac':'? ac'}${x.price?' · $'+Math.round(x.price).toLocaleString():''}</b>${x.price&&x.acres?' <span class="hint">($'+Math.round(x.price/x.acres).toLocaleString()+'/ac)</span>':''}<br>${esc(x.addr||x.ll.map(v=>v.toFixed(4)).join(', '))}${x.status&&x.status!=='Active'&&x.status!=='Listed'?' <b>('+esc(x.status.toLowerCase())+')</b>':''}</span><small>${hasBadges(hasOf(x)).map(b=>`<span class="badge">${esc(b)}</span>`).join('')}${esc(why(x))}</small></li>`}).join('')+(only&&!top.length?'<li class="hint">No listings score 70 or more. Untick "Top picks only" to see them all.</li>':'');
 }
+$('#topOnly').onchange=drawListings;
 $('#top').onclick=e=>{const li=e.target.closest('li[data-i]');if(li)openListing(+li.dataset.i)};
 $('#top').onkeydown=e=>{if(e.key==='Enter')$('#top').onclick(e)};
-function openListing(i){const x=listings[i];setPlot(x.poly||lotSquare(x));if(x.parcel)showParcel(x.parcel);
+function openListing(i){const x=listings[i];setPlot(x.poly||lotSquare(x));if(x.parcel)showParcel(x.parcel);curHas=hasOf(x);const h=curHas;
   const links=[x.link?`<a href="${esc(x.link)}" target="_blank" rel="noopener">Open the listing</a>`:'',x.addr?`<a href="https://www.google.com/search?q=${encodeURIComponent(x.addr+' land for sale')}" target="_blank" rel="noopener">Find the listing online</a>`:''].filter(Boolean).join(' · ');
-  lmsg(`<b>${esc(x.addr||'Listing')}</b><br>${x.acres?x.acres.toFixed(2)+' acres':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}${x.days!=null?' · '+x.days+' days listed':''}${x.agent?'<br>Agent: '+esc(x.agent)+(x.phone?' '+esc(x.phone):''):''}${x.mls?' · MLS '+esc(x.mls):''}<br>${links}<br><span class="hint">${x.parcel?'The yellow outline is an unbuilt county parcel next to the listing pin with about the listed acreage. Check it against the listing map before relying on it.':'No matching county parcel was found, so the yellow square is the listed acreage drawn around the listing pin. Use "Pick a parcel" or "Outline plot" for the real shape.'}</span>`,'good');
+  lmsg(`<b>${esc(x.addr||'Listing')}</b><br>${x.acres?x.acres.toFixed(2)+' acres':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}${x.days!=null?' · '+x.days+' days listed':''}${x.agent?'<br>Agent: '+esc(x.agent)+(x.phone?' '+esc(x.phone):''):''}${x.mls?' · MLS '+esc(x.mls):''}<br>${links}${x.note?'<br><span class="hint">From the listing: '+esc(x.note)+'</span>':''}<fieldset class="has" id="lHas" data-i="${i}"><legend>Already on the lot (tick what the listing says)</legend><label>Septic<select data-k="septic"><option value="">not said</option>${['installed','permit','expired permit'].map(v=>`<option${h.septic===v?' selected':''}>${v}</option>`).join('')}</select></label>${[['well','Well'],['water','Public water'],['power','Power'],['driveway','Driveway'],['graded','Graded site']].map(([k,t])=>`<label class="chk"><input type="checkbox" data-k="${k}"${h[k]?' checked':''}> ${t}</label>`).join('')}</fieldset><span class="hint">${x.parcel?'The yellow outline is an unbuilt county parcel next to the listing pin with about the listed acreage. Check it against the listing map before relying on it.':'No matching county parcel was found, so the yellow square is the listed acreage drawn around the listing pin. Use "Pick a parcel" or "Outline plot" for the real shape.'}</span>`,'good');
   run().then(()=>$('#report').scrollIntoView({behavior:'smooth',block:'start'}))}
+$('#lstMsg').addEventListener('change',e=>{const f=e.target.closest('#lHas');if(!f)return;const x=listings[+f.dataset.i],k=e.target.dataset.k;
+  const all=store.get('lpe-has',{}),o=all[lkey(x)]||{};o[k]=e.target.type==='checkbox'?e.target.checked:(e.target.value||null);all[lkey(x)]=o;store.set('lpe-has',all);
+  curHas=hasOf(x);x.score=finalScore(x);drawListings();if(plot)run()});
 async function rankList(list,label){
   if(!ctr&&!list.length)return;
   const a=ACRES[+$('#aMin').value],b=ACRES[+$('#aMax').value],mp=+$('#maxP').value||0,r=(+$('#rad').value)*1609.34;
-  let L2=list.filter(x=>(!x.acres||(x.acres>=a-.01&&x.acres<=b+.01))&&(!mp||!x.price||x.price<=mp)&&(!ctr||map.distance(ctr.ll,x.ll)<=r+50));
+  let L2=list.filter(x=>x.ll&&(!x.acres||(x.acres>=a-.01&&x.acres<=b+.01))&&(!mp||!x.price||x.price<=mp)&&(!ctr||map.distance(ctr.ll,x.ll)<=r+50));
   const skipped=list.length-L2.length;
   if(ctr)L2.sort((p,q)=>map.distance(ctr.ll,p.ll)-map.distance(ctr.ll,q.ll));
-  const extra=L2.length>40?L2.length-40:0;const scr=L2.slice(0,40);
+  const extra=L2.length>150?L2.length-150:0;const scr=L2.slice(0,150);
   listings=L2;drawListings();
   if(!scr.length){lmsg(`No listings in that range${label?' from '+esc(label):''}. Try a wider radius or acreage range.`);$('#top').innerHTML='';return}
   if(ctr)map.fitBounds(L.latLngBounds(scr.map(x=>x.ll)).extend(ctr.ll),{padding:[40,40],maxZoom:14});
@@ -620,20 +650,47 @@ $('#bFind').onclick=async()=>{
   lmsg('Getting listings…');
   if(!store.get('lpe-rckey','')){const m=store.get('lpe-mine',[]).concat(found);if(m.length){await rankList(m,found.length?'listings Claude found and your saved ones':'your saved listings');return}}
   try{const list=await rentcast();await rankList(list,'RentCast')}catch(e){lmsg(esc(e.message),'warn')}};
-function renderMine(){const m=store.get('lpe-mine',[]);$('#mine').innerHTML=m.map((x,i)=>`<li><span>${esc(x.addr)}<br><small class="hint">${x.acres?x.acres+' ac':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}</small></span><button type="button" data-d="${i}" aria-label="Remove ${esc(x.addr)}">✕</button></li>`).join('')}
-$('#mine').onclick=e=>{const d=e.target.dataset.d;if(d==null)return;const m=store.get('lpe-mine',[]);m.splice(+d,1);store.set('lpe-mine',m);renderMine()};
+function renderMine(){const m=store.get('lpe-mine',[]),un=m.filter(x=>!x.ll).length;
+  $('#mine').innerHTML=(m.length>3?`<li class="hint"><span>${m.length} saved listings${un?`, ${un} still need a map spot`:''}.</span><button type="button" data-clear="1">Clear all</button></li>`:'')+m.map((x,i)=>`<li><span>${x.link?`<a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.addr)}</a>`:esc(x.addr)}<br><small class="hint">${x.acres?x.acres+' ac':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}${x.house?' · has a house':''}${x.status?' · '+esc(x.status.toLowerCase()):''}</small></span>${x.ll?'':`<button type="button" data-p="${i}">Place on map</button>`}<button type="button" data-d="${i}" aria-label="Remove ${esc(x.addr)}">✕</button></li>`).join('')}
+let placeIdx=null;
+$('#mine').onclick=e=>{const t=e.target,m=store.get('lpe-mine',[]);
+  if(t.dataset.clear){if(confirm('Remove all saved listings from this browser?')){store.set('lpe-mine',[]);renderMine()}return}
+  if(t.dataset.p!=null){placeIdx=+t.dataset.p;map.getContainer().style.cursor='crosshair';status('Click where '+m[placeIdx].addr+' is. Open its listing link to see the spot.');return}
+  if(t.dataset.d==null)return;m.splice(+t.dataset.d,1);store.set('lpe-mine',m);renderMine()};
+map.on('click',e=>{if(placeIdx==null)return;const m=store.get('lpe-mine',[]);if(m[placeIdx])m[placeIdx].ll=[e.latlng.lat,e.latlng.lng];store.set('lpe-mine',m);placeIdx=null;map.getContainer().style.cursor='';status('');renderMine()});
+/* paste a results page: cards are read from their links (street from the link) and text (price, acres, town) */
+const titleCase=w=>w.replace(/\b[a-z]/g,c=>c.toUpperCase()).replace(/\b(Nc|Tn|Ga|Sc|Va)\b/g,c=>c.toUpperCase());
+function parseCards(html,text){const cards=new Map();
+  if(html){const d=new DOMParser().parseFromString(html,'text/html');
+    d.querySelectorAll('a[href]').forEach(a=>{const href=a.getAttribute('href'),m=href.match(/\/properties\/([a-z0-9-]+)\/(\d{5,})/i);if(!m)return;
+      const box=a.closest('article,li,[class*="card"]')||a.parentElement;const id=m[2];const c=cards.get(id)||{slug:m[1].toLowerCase(),link:new URL(href,'https://www.landsearch.com').href,txt:''};
+      const w=box.ownerDocument.createTreeWalker(box,4);let n,t=[];while(n=w.nextNode())t.push(n.textContent.trim());c.txt=(c.txt+' | '+t.filter(Boolean).join(' | '));cards.set(id,c)})}
+  if(!cards.size&&text){text.split(/\n(?=\s*\$[\d,]+)/).forEach((b,i)=>{if(/\$[\d,]+/.test(b))cards.set('t'+i,{txt:b.replace(/\n/g,' | ')})})}
+  const out=[];cards.forEach(c=>{const t=c.txt,pr=t.match(/\$([\d,]{4,})/),ac=t.match(/([\d]+(?:\.\d+)?)\s*acres?\b/i),tw=t.match(/([A-Za-z .'-]+),\s*([A-Z]{2})\s+(\d{5})/);
+    if(!pr&&!ac)return;const town=tw?`${tw[1].replace(/^.*\|\s*/,'').trim()}, ${tw[2]} ${tw[3]}`:'';
+    let street='';if(c.slug&&tw){const tail=('-'+tw[1].trim()+'-'+tw[2]+'-'+tw[3]).toLowerCase().replace(/[^a-z0-9]+/g,'-');street=c.slug.endsWith(tail.slice(1))?c.slug.slice(0,-tail.length+1).replace(/-$/,''):''}
+    out.push({addr:(street?titleCase(street.replace(/-/g,' '))+', ':'')+(town||'Listing'),street:!!street,town,acres:ac?+ac[1]:null,price:pr?+pr[1].replace(/,/g,''):null,link:c.link||'',
+      status:/pending|under contract/i.test(t)?'Pending':'',house:/\d\s*bd\b|\bbeds?\b/i.test(t)})});return out}
+$('#pasteL').addEventListener('paste',async e=>{e.preventDefault();const cd=e.clipboardData,cards=parseCards(cd.getData('text/html'),cd.getData('text/plain'));$('#pasteL').textContent='';
+  if(!cards.length){$('#pasteMsg').textContent='No listing cards found in that paste. Copy the results list itself (price, acres and town on each card).';return}
+  const m=store.get('lpe-mine',[]),seen=new Set(m.map(x=>x.link||x.addr));let added=0,placed=0;$('#pasteMsg').textContent=`Reading ${cards.length} listings…`;
+  for(const c of cards){if(seen.has(c.link||c.addr))continue;let ll=null;
+    if(c.street){try{const r=await find({SingleLine:c.addr});const b=r[0];if(b&&b.score>=90&&!/Locality|Postal|PostalExt/.test(b.attributes?.Addr_type||''))ll=[b.location.y,b.location.x]}catch(err){}}
+    if(ll)placed++;m.push({ll,addr:c.addr,acres:c.acres,price:c.price,link:c.link,status:c.status,house:c.house});seen.add(c.link||c.addr);added++}
+  store.set('lpe-mine',m);renderMine();
+  $('#pasteMsg').textContent=`Added ${added} listings (${cards.length-added} were already saved). ${placed} were placed from their street address.${added-placed?` ${added-placed} have no street in the listing, so use "Place on map" on each one (the listing's own map shows where).`:''} Press "Find and rank plots" to rank them.`});
 $('#addL').addEventListener('submit',async e=>{e.preventDefault();const a=$('#aAddr').value.trim();if(!a)return;let ll=null;
   const mm=a.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
   if(mm)ll=[+mm[1],+mm[2]];else{try{const c=await find({SingleLine:a});if(c[0])ll=[c[0].location.y,c[0].location.x]}catch(err){}}
   if(!ll){lmsg('Could not find that address. Try adding the town and state, or paste coordinates.','warn');return}
-  const m=store.get('lpe-mine',[]);m.unshift({ll,addr:a,acres:+$('#aAc').value||null,price:+$('#aPr').value||null,link:/^https?:\/\//.test($('#aLink').value)?$('#aLink').value:''});store.set('lpe-mine',m);
-  ['#aAddr','#aAc','#aPr','#aLink'].forEach(s=>$(s).value='');renderMine();lmsg('Added. Press "Find and rank plots" to rank your saved listings.','good')});
+  const m=store.get('lpe-mine',[]);m.unshift({ll,addr:a,acres:+$('#aAc').value||null,price:+$('#aPr').value||null,link:/^https?:\/\//.test($('#aLink').value)?$('#aLink').value:'',has:{septic:$('#aSep').value||null,well:$('#aWell').checked,power:$('#aPow').checked,driveway:$('#aDrv').checked}});store.set('lpe-mine',m);
+  ['#aAddr','#aAc','#aPr','#aLink','#aSep'].forEach(s=>$(s).value='');['#aWell','#aPow','#aDrv'].forEach(s=>$(s).checked=false);renderMine();lmsg('Added. Press "Find and rank plots" to rank your saved listings.','good')});
 renderMine();
 let found=[];
 (async()=>{try{const r=await fetch('listings.json',{cache:'no-cache'});if(!r.ok)return;const j=await r.json();const geo=store.get('lpe-geo',{});
   const out=[];for(const x of (j.listings||[])){let ll=isFinite(x.lat)&&isFinite(x.lon)?[+x.lat,+x.lon]:geo[x.addr];
     if(!ll&&x.addr){try{const c=await find({SingleLine:x.addr});if(c[0]&&c[0].score>=90){ll=[c[0].location.y,c[0].location.x];geo[x.addr]=ll}}catch(e){}}
-    if(ll)out.push({ll,addr:String(x.addr||''),acres:+x.acres||null,price:+x.price||null,link:/^https?:\/\//.test(x.link||'')?x.link:'',status:String(x.status||'')})}
+    if(ll)out.push({ll,addr:String(x.addr||''),acres:+x.acres||null,price:+x.price||null,link:/^https?:\/\//.test(x.link||'')?x.link:'',status:String(x.status||''),has:x.has&&typeof x.has==='object'?x.has:null,note:String(x.note||'')})}
   store.set('lpe-geo',geo);found=out;
   $('#foundInfo').textContent=out.length?`${out.length} listings found by Claude (${j.search||''}, updated ${j.updated||''}) are included when you press Find.`:''}catch(e){}})();
 $('#bCsv').onclick=async()=>{const list=parseCsv($('#csv').value);if(!list.length){lmsg('No rows with lat and lon found in the pasted text.','warn');return}
