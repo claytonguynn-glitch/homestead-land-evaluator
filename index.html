@@ -143,6 +143,7 @@ ol.top b{font-weight:700}
         <button id="bSquare" aria-pressed="false">Drop a square</button>
         <label style="flex:1 1 120px">Acres<input id="acres" type="number" min="0.25" step="0.25" value="5"></label>
       </div>
+      <div class="row"><button id="bParcel" aria-pressed="false">Pick a parcel</button><span class="hint" style="flex:1 1 160px">Click a lot to load its real boundary from county records (North Carolina).</span></div>
       <p class="hint" id="plotInfo">No plot yet.</p>
     </div>
     <div class="step">
@@ -217,6 +218,7 @@ const overlays={
  'Slope map':dyn(dem('Slope Map'),.55),
  '5 ft contours':dyn(dem('Preset 5ft Contour Interval','png'),.9),
  'Wetlands (NWI)':dyn((bbox,size)=>NWI+'/export?'+new URLSearchParams({bbox,bboxSR:3857,imageSR:3857,size,format:'png32',transparent:true,layers:'show:0',f:'image'}),.7),
+ 'Parcel lines (NC)':dyn((bbox,size)=>'https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/MapServer/export?'+new URLSearchParams({bbox,bboxSR:3857,imageSR:3857,size,format:'png32',transparent:true,layers:'show:1',f:'image'}),.9),
  'Soil map units':L.tileLayer.wms('https://SDMDataAccess.sc.egov.usda.gov/Spatial/SDM.wms',{layers:'mapunitpoly',format:'image/png',transparent:true,version:'1.1.1',minZoom:13,maxZoom:21}),
 };
 // flood zones drawn from FEMA polygons in view
@@ -290,10 +292,10 @@ function houseSamples(h,P,n){const[cx,cy]=P.to(h.c),w=h.w/FT,d=h.d/FT,a=h.rot*Ma
 /* ---------- state + drawing ---------- */
 let plot=store.get('lpe-plot',null),house=store.get('lpe-house',null),mode='',draft=[],result=null;
 const plotLyr=L.layerGroup().addTo(map),houseLyr=L.layerGroup().addTo(map),draftLyr=L.layerGroup().addTo(map),heatLyr=L.layerGroup().addTo(map),hitLyr=L.layerGroup().addTo(map);
-function setMode(m){mode=mode===m?'':m;['bDraw','bSquare','bHouse'].forEach(id=>$('#'+id).setAttribute('aria-pressed',String(({bDraw:'draw',bSquare:'square',bHouse:'house'})[id]===mode)));
+function setMode(m){mode=mode===m?'':m;['bDraw','bSquare','bHouse','bParcel'].forEach(id=>$('#'+id).setAttribute('aria-pressed',String(({bDraw:'draw',bSquare:'square',bHouse:'house',bParcel:'parcel'})[id]===mode)));
   map.getContainer().style.cursor=mode?'crosshair':'';if(mode!=='draw'){draft=[];draftLyr.clearLayers()}$('#bFinish').disabled=mode!=='draw';
-  status(({draw:'Click each corner, then Finish (or click the first corner)',square:'Click the middle of the plot',house:'Click where the house goes'})[mode]||'')}
-$('#bDraw').onclick=()=>setMode('draw');$('#bSquare').onclick=()=>setMode('square');$('#bHouse').onclick=()=>{if(plot)setMode('house')};
+  status(({draw:'Click each corner, then Finish (or click the first corner)',square:'Click the middle of the plot',parcel:'Click a lot to load its boundary',house:'Click where the house goes'})[mode]||'')}
+$('#bDraw').onclick=()=>setMode('draw');$('#bParcel').onclick=()=>setMode('parcel');$('#bSquare').onclick=()=>setMode('square');$('#bHouse').onclick=()=>{if(plot)setMode('house')};
 $('#bFinish').onclick=()=>finishDraft();
 $('#tipx').onclick=()=>{$('#tip').remove();store.set('lpe-tip',1)};if(store.get('lpe-tip',0))$('#tip').remove();
 document.addEventListener('keydown',e=>{if(mode==='draw'&&e.key==='Enter')finishDraft();if(e.key==='Escape'&&mode)setMode(mode)});
@@ -307,7 +309,19 @@ map.on('click',e=>{
     const ac=Math.max(.1,+$('#acres').value||5),half=Math.sqrt(ac/M2AC)/2,P=proj(ll);
     setPlot([[-half,-half],[half,-half],[half,half],[-half,half]].map(([x,y])=>P.from(x,y)));setMode('square');
   }else if(mode==='house'){house={...readHouse(),c:ll};drawHouse();setMode('house')}
+  else if(mode==='parcel'){setMode('parcel');status('Loading parcel…');
+    parcelAt(ll).then(r=>{if(!r){flash('No parcel found there. Parcel boundaries are only loaded for North Carolina so far.');return}status('');setPlot(r.ring);showParcel(r.a)}).catch(()=>flash('The parcel service did not answer. Try again in a moment.'))}
 });
+const NCP='https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/FeatureServer/1';
+async function parcelAt(ll){
+  const r=await fetch(NCP+'/query?'+new URLSearchParams({geometry:ll[1].toFixed(7)+','+ll[0].toFixed(7),geometryType:'esriGeometryPoint',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'parno,gisacres,siteadd,landval,parval,subdivisio,cntyname,struct',outSR:4326,returnGeometry:true,geometryPrecision:7,f:'json'}));
+  const j=await r.json();if(j.error)throw new Error(j.error.message||'parcel query failed');const f=(j.features||[])[0];if(!f||!f.geometry?.rings?.length)return null;
+  const rings=f.geometry.rings.map(g=>g.map(([lon,lat])=>[lat,lon]));const P=proj(rings[0][0]);let best=rings[0],ba=0;
+  rings.forEach(g=>{const a=area(g.map(P.to));if(a>ba){ba=a;best=g}});
+  return{ring:best.slice(0,-1),a:f.attributes};
+}
+function showParcel(a){const bits=[a.parno?'Parcel '+a.parno:'',a.gisacres?a.gisacres+' acres on record':'',a.landval?'assessed land $'+Math.round(a.landval).toLocaleString():'',a.subdivisio||'',a.cntyname?a.cntyname+' County':''].filter(Boolean);
+  $('#plotInfo').textContent+=' · '+bits.join(' · ')}
 function readHouse(){return{w:+$('#hw').value||24,d:+$('#hd').value||32,rot:+$('#hr').value||0,c:house?.c}}
 ['#hw','#hd','#hr'].forEach(s=>$(s).addEventListener('input',()=>{if(house){house={...readHouse(),c:house.c};drawHouse()}}));
 function setPlot(p){pin.clearLayers();plot=p;result=null;heatLyr.clearLayers();hitLyr.clearLayers();house={...readHouse(),c:centroid(p)};store.set('lpe-plot',plot);drawPlot();drawHouse();map.fitBounds(L.polygon(p).getBounds(),{padding:[30,30],maxZoom:18})}
@@ -531,24 +545,28 @@ const lim=async(items,n,fn)=>{let i=0;const out=[];await Promise.all(Array.from(
 const scoreCol=s=>s==null?'#6c7a72':s>=75?'#2f7d4f':s>=55?'#d9a520':'#c0392b';
 function lotSquare(x){const side=Math.sqrt((x.acres||1)/M2AC),P=proj(x.ll),h=side/2;return[[-h,-h],[h,-h],[h,h],[-h,h]].map(([a,b])=>P.from(a,b))}
 async function screen(list,onStep){
-  // elevation: 7x7 grid per lot, batched
-  const N=7,pts=[];list.forEach((x,k)=>{const side=Math.sqrt((x.acres||1)/M2AC),P=proj(x.ll);x._s=side/(N-1);for(let j=0;j<N;j++)for(let i=0;i<N;i++)pts.push(P.from((i/(N-1)-.5)*side,(j/(N-1)-.5)*side))});
+  // real parcel shapes where the county publishes them and the acreage matches the listing
+  onStep('Looking up parcel boundaries…');
+  await lim(list,6,async x=>{if(x.poly!==undefined)return;x.poly=null;try{const r=await parcelAt(x.ll);if(r&&(!x.acres||(r.a.gisacres>=x.acres*.6&&r.a.gisacres<=x.acres*1.6))){x.poly=r.ring;x.parcel=r.a;if(!x.acres)x.acres=r.a.gisacres}}catch(e){}});
+  // elevation: 7x7 grid over each lot's bounding box, batched
+  const N=7,pts=[];list.forEach(x=>{const poly=x.poly||lotSquare(x),P=proj(x.ll),xy=poly.map(P.to);let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;xy.forEach(([a,b])=>{x0=Math.min(x0,a);y0=Math.min(y0,b);x1=Math.max(x1,a);y1=Math.max(y1,b)});
+    const g={sx:(x1-x0)/(N-1),sy:(y1-y0)/(N-1),x0,y0,xy,poly};x._g=g;for(let j=0;j<N;j++)for(let i=0;i<N;i++)pts.push(P.from(x0+i*g.sx,y0+j*g.sy))});
   onStep('Reading lidar for '+list.length+' lots…');const ez=await elev(pts).catch(()=>null);
   onStep('Checking soils…');
   const vals=list.map((x,k)=>`(${k},geometry::Point(${x.ll[1].toFixed(6)},${x.ll[0].toFixed(6)},4326))`).join(',');
   const soil=await sda(`SELECT pts.id, P.mukey, (SELECT TOP 1 mu.muname FROM mapunit mu WHERE mu.mukey=P.mukey) AS muname, (SELECT TOP 1 ci.interphrc FROM component c INNER JOIN cointerp ci ON ci.cokey=c.cokey AND ci.mrulename='ENG - Septic Tank Absorption Fields' AND ci.ruledepth=0 WHERE c.mukey=P.mukey ORDER BY c.comppct_r DESC) AS septic FROM (VALUES ${vals}) AS pts(id,g) INNER JOIN mupolygon P ON P.mupolygongeo.STIntersects(pts.g)=1`).catch(()=>null);
   let done=0;
   await lim(list,6,async(x,k)=>{
-    const sq=lotSquare(x);const [fl,wt]=await Promise.all([arcQuery(FLOOD,sq,'FLD_ZONE,SFHA_TF').catch(()=>null),arcQuery(NWI+'/0',sq,'WETLAND_TYPE').catch(()=>null)]);
+    const sq=x._g.poly;const [fl,wt]=await Promise.all([arcQuery(FLOOD,sq,'FLD_ZONE,SFHA_TF').catch(()=>null),arcQuery(NWI+'/0',sq,'WETLAND_TYPE').catch(()=>null)]);
     onStep(`Checking flood and wetlands ${++done}/${list.length}…`);
     const P=proj(x.ll),fh=fl?hazardRings(fl.filter(f=>f.attributes.SFHA_TF==='T'),P):[],wh=wt?hazardRings(wt,P):[];
     // terrain
-    let t=null;if(ez){const z=ez.z.slice(k*N*N,(k+1)*N*N),s=x._s,sl=[];let bad=0,flood=0,wet=0,n=0;
-      for(let j=0;j<N;j++)for(let i=0;i<N;i++){const c=z[j*N+i];if(c==null)continue;const L_=i>0?z[j*N+i-1]:null,R=i<N-1?z[j*N+i+1]:null,D=j>0?z[(j-1)*N+i]:null,U=j<N-1?z[(j+1)*N+i]:null;
-        const dx=L_!=null&&R!=null?(R-L_)/(2*s):R!=null?(R-c)/s:L_!=null?(c-L_)/s:0,dy=D!=null&&U!=null?(U-D)/(2*s):U!=null?(U-c)/s:D!=null?(c-D)/s:0;
-        const sp=100*Math.hypot(dx,dy),x0=(i/(N-1)-.5)*s*(N-1),y0=(j/(N-1)-.5)*s*(N-1),inF=!!hitAt(x0,y0,fh),inW=!!hitAt(x0,y0,wh);n++;if(inF)flood++;if(inW)wet++;
+    let t=null;if(ez){const z=ez.z.slice(k*N*N,(k+1)*N*N),g=x._g,sl=[],zin=[];let bad=0,flood=0,wet=0,n=0;
+      for(let j=0;j<N;j++)for(let i=0;i<N;i++){const c=z[j*N+i],x0=g.x0+i*g.sx,y0=g.y0+j*g.sy;if(c==null||!inPoly(x0,y0,g.xy))continue;zin.push(c);const L_=i>0?z[j*N+i-1]:null,R=i<N-1?z[j*N+i+1]:null,D=j>0?z[(j-1)*N+i]:null,U=j<N-1?z[(j+1)*N+i]:null;
+        const sx=g.sx||1,sy=g.sy||1,dx=L_!=null&&R!=null?(R-L_)/(2*sx):R!=null?(R-c)/sx:L_!=null?(c-L_)/sx:0,dy=D!=null&&U!=null?(U-D)/(2*sy):U!=null?(U-c)/sy:D!=null?(c-D)/sy:0;
+        const sp=100*Math.hypot(dx,dy),inF=!!hitAt(x0,y0,fh),inW=!!hitAt(x0,y0,wh);n++;if(inF)flood++;if(inW)wet++;
         sl.push(inF||inW?99:sp);if(sp>=15)bad++}
-      if(n){sl.sort((a,b)=>a-b);t={best:sl[0],ok:100*sl.filter(v=>v<15).length/n,flood:100*flood/n,wet:100*wet/n,relief:(Math.max(...z.filter(v=>v!=null))-Math.min(...z.filter(v=>v!=null)))*FT}}}
+      if(n){sl.sort((a,b)=>a-b);t={best:sl[0],ok:100*sl.filter(v=>v<15).length/n,flood:100*flood/n,wet:100*wet/n,relief:(Math.max(...zin)-Math.min(...zin))*FT}}}
     const so=soil?.find(r=>+r.id===k);
     x.q={t,flood:fl==null?null:fh.length>0,wet:wt==null?null:wh.length>0,septic:so?.septic||null,soil:so?.muname||null};
     const pad=t?Math.min(25,Math.max(0,25-(t.best*0.11*FT-1)*4)):null; // ~11 m footprint diagonal
@@ -556,7 +574,7 @@ async function screen(list,onStep){
     const have=parts.filter(p=>p[0]!=null);x.score=have.length?Math.round(100*have.reduce((a,p)=>a+p[0],0)/have.reduce((a,p)=>a+p[1],0)):null;
   });
 }
-function why(x){const q=x.q||{},t=q.t,out=[];
+function why(x){const q=x.q||{},t=q.t,out=[];if(x.parcel)out.push('real parcel');
   if(t)out.push(t.ok>=60?`${Math.round(t.ok)}% gentle ground`:`only ${Math.round(t.ok)}% under 15% slope`);
   if(q.flood)out.push(t?`${Math.round(t.flood)}% in flood zone`:'flood zone on lot');if(q.wet)out.push('wetland on lot');
   if(q.septic)out.push('septic: '+q.septic.toLowerCase());return out.join(' · ')}
@@ -568,9 +586,9 @@ function drawListings(){lstLyr.clearLayers();
 }
 $('#top').onclick=e=>{const li=e.target.closest('li[data-i]');if(li)openListing(+li.dataset.i)};
 $('#top').onkeydown=e=>{if(e.key==='Enter')$('#top').onclick(e)};
-function openListing(i){const x=listings[i];setPlot(lotSquare(x));
+function openListing(i){const x=listings[i];setPlot(x.poly||lotSquare(x));if(x.parcel)showParcel(x.parcel);
   const links=[x.link?`<a href="${esc(x.link)}" target="_blank" rel="noopener">Open the listing</a>`:'',x.addr?`<a href="https://www.google.com/search?q=${encodeURIComponent(x.addr+' land for sale')}" target="_blank" rel="noopener">Find the listing online</a>`:''].filter(Boolean).join(' · ');
-  lmsg(`<b>${esc(x.addr||'Listing')}</b><br>${x.acres?x.acres.toFixed(2)+' acres':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}${x.days!=null?' · '+x.days+' days listed':''}${x.agent?'<br>Agent: '+esc(x.agent)+(x.phone?' '+esc(x.phone):''):''}${x.mls?' · MLS '+esc(x.mls):''}<br>${links}<br><span class="hint">The yellow square is the listed acreage drawn around the listing pin, not the real lot lines. Trace the real shape with "Outline plot" for an exact check.</span>`,'good');
+  lmsg(`<b>${esc(x.addr||'Listing')}</b><br>${x.acres?x.acres.toFixed(2)+' acres':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}${x.days!=null?' · '+x.days+' days listed':''}${x.agent?'<br>Agent: '+esc(x.agent)+(x.phone?' '+esc(x.phone):''):''}${x.mls?' · MLS '+esc(x.mls):''}<br>${links}<br><span class="hint">${x.parcel?'The yellow outline is the county parcel at the listing pin. Check it matches the listing before relying on it.':'No matching county parcel was found, so the yellow square is the listed acreage drawn around the listing pin. Use "Pick a parcel" or "Outline plot" for the real shape.'}</span>`,'good');
   run().then(()=>$('#report').scrollIntoView({behavior:'smooth',block:'start'}))}
 async function rankList(list,label){
   if(!ctr&&!list.length)return;
@@ -585,7 +603,8 @@ async function rankList(list,label){
   $('#bFind').disabled=true;
   try{await screen(scr,t=>lmsg(esc(t)));}finally{$('#bFind').disabled=false}
   drawListings();
-  lmsg(`Ranked ${scr.length} listing${scr.length>1?'s':''}${label?' from '+esc(label):''}.${extra?` ${extra} farther ones are on the map but not ranked; narrow the radius to rank them.`:''}${skipped?` ${skipped} outside your filters were left out.`:''} Scores are a quick screen of the listed acreage around each pin. Click one for the full check.`,'good');
+  const np=scr.filter(x=>x.parcel).length;
+  lmsg(`Ranked ${scr.length} listing${scr.length>1?'s':''}${label?' from '+esc(label):''}.${extra?` ${extra} farther ones are on the map but not ranked; narrow the radius to rank them.`:''}${skipped?` ${skipped} outside your filters were left out.`:''}${np?` ${np} matched to the real county parcel boundary;`:''} the rest are screened as a square of the listed acreage around the pin. Click one for the full check.`,'good');
 }
 $('#bFind').onclick=async()=>{
   if(!ctr){const c=map.getCenter();setCenter([c.lat,c.lng],'the map center')}
