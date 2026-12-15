@@ -91,7 +91,7 @@ ol.top li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;pad
 ol.top li:hover,ol.top li:focus{background:var(--card);outline:none}
 ol.top li small{grid-column:2;color:var(--mute);font-size:13px}
 ol.top b{font-weight:700}
-.lmark.approx{border:2px dashed #fff;opacity:.8}.badge.warnb{background:#fbe3d6;color:#8a3412}
+.lmark.approx{border:2px dashed #fff;opacity:.8}.lmark.out{opacity:.5;filter:saturate(.4)}.badge.warnb{background:#fbe3d6;color:#8a3412}
 .lmark{border-radius:50%;border:2px solid #fff;color:#fff;font:700 12px/22px Barlow,sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.5)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
@@ -114,12 +114,12 @@ ol.top b{font-weight:700}
       <p class="hint" id="ctrInfo">Search a town or drop a pin, then pick a radius and acreage range.</p>
       <div class="row"><button id="bPin" aria-pressed="false">Drop a search pin</button><button id="bCtr">Use map center</button></div>
       <label>Radius: <b id="radV">10</b> miles<input id="rad" type="range" min="1" max="50" value="10"></label>
-      <div class="dual"><label>Acres from <b id="aMinV">3</b><input id="aMin" type="range" min="0" max="14" value="3"></label><label>to <b id="aMaxV">5</b><input id="aMax" type="range" min="0" max="14" value="5"></label></div>
+      <div class="dual"><label>Acres from <b id="aMinV">1</b><input id="aMin" type="range" min="0" max="14" value="1"></label><label>to <b id="aMaxV">10</b><input id="aMax" type="range" min="0" max="14" value="7"></label></div>
       <label>Max price, optional<input id="maxP" type="number" min="0" step="5000" placeholder="Any price"></label>
       <div class="row"><button class="go" id="bFind">Find and rank plots</button></div>
       <p class="hint" id="foundInfo"></p>
       <div id="lstMsg"></div>
-      <label class="chk" id="topOnlyRow" hidden><input type="checkbox" id="topOnly"> Top picks only (score 70 and up)</label>
+      <div class="chk" id="topOnlyRow" hidden><span id="topCount"></span><label>Show <select id="topN"><option value="5">top 5</option><option value="10" selected>top 10</option><option value="0">all</option></select></label></div>
       <ol class="top" id="top"></ol>
       <details class="src"><summary>Listing sources</summary>
         <p class="hint">For-sale listings come from <a href="https://www.rentcast.io/api" target="_blank" rel="noopener">RentCast</a>, which carries MLS land listings. Its free plan has 50 searches a month, and each "Find" uses one search. Repeat searches within a day reuse saved results. Paste your API key below. It stays saved in this browser only.</p>
@@ -621,14 +621,17 @@ function why(x){const q=x.q||{},t=q.t,out=[];if(x.parcel)out.push('real parcel')
   const h=hasOf(x);if(q.septic&&!h.septic)out.push('septic soil: '+q.septic.toLowerCase());if(x.house)out.push('has a house');return out.join(' · ')}
 const TOP=70;
 const approx=x=>!x.loc||x.loc==='approx';
-function drawListings(){lstLyr.clearLayers();const only=$('#topOnly').checked;
-  listings.forEach((x,i)=>{if(only&&!(x.score>=TOP))return;const m=L.marker(x.ll,{icon:L.divIcon({className:'',html:`<div class="lmark${approx(x)?' approx':''}" style="background:${scoreCol(x.score)};width:26px;height:26px;line-height:22px">${x.score??'?'}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).addTo(lstLyr);
-    m.bindTooltip(`${approx(x)?'Approximate spot · ':''}${x.score??'–'} · ${x.acres?x.acres.toFixed(1)+' ac':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}`);m.on('click',()=>openListing(i))});
-  const ranked=listings.filter(x=>x.score!=null);$('#topOnlyRow').hidden=!ranked.length;
-  const top=ranked.filter(x=>!only||x.score>=TOP).sort((a,b)=>b.score-a.score);
-  $('#top').innerHTML=top.map(x=>{const i=listings.indexOf(x);return`<li tabindex="0" data-i="${i}"><span class="pill ${x.score<55?'bad':x.score<75?'md':''}">${x.score}</span><span><b>${x.acres?x.acres.toFixed(1)+' ac':'? ac'}${x.price?' · $'+Math.round(x.price).toLocaleString():''}</b>${x.price&&x.acres?' <span class="hint">($'+Math.round(x.price/x.acres).toLocaleString()+'/ac)</span>':''}<br>${esc(x.addr||x.ll.map(v=>v.toFixed(4)).join(', '))}${x.status&&x.status!=='Active'&&x.status!=='Listed'?' <b>('+esc(x.status.toLowerCase())+')</b>':''}</span><small>${approx(x)?'<span class="badge warnb">approximate spot</span>':''}${hasBadges(hasOf(x)).map(b=>`<span class="badge">${esc(b)}</span>`).join('')}${esc(why(x))}</small></li>`}).join('')+(only&&!top.length?'<li class="hint">No listings score 70 or more. Untick "Top picks only" to see them all.</li>':'');
+function drawListings(){lstLyr.clearLayers();
+  listings.forEach((x,i)=>{const out=x.inFilter===false,sz=out?20:26;
+    if(x.poly)L.polygon(x.poly,{color:out?'#bbb':scoreCol(x.score),weight:1.5,fillOpacity:.08,dashArray:out?'4 4':null,bubblingMouseEvents:false}).on('click',()=>openListing(i)).addTo(lstLyr);
+    const m=L.marker(x.ll,{zIndexOffset:out?0:500,icon:L.divIcon({className:'',html:`<div class="lmark${approx(x)?' approx':''}${out?' out':''}" style="background:${scoreCol(x.score)};width:${sz}px;height:${sz}px;line-height:${sz-4}px;font-size:${out?10:12}px">${x.score??'?'}</div>`,iconSize:[sz,sz],iconAnchor:[sz/2,sz/2]})}).addTo(lstLyr);
+    m.bindTooltip(`${out?'Outside your acres/price range · ':''}${approx(x)?'Approximate spot · ':''}${x.score??'–'} · ${x.acres?x.acres.toFixed(1)+' ac':''}${x.price?' · $'+Math.round(x.price).toLocaleString():''}${x.addr?'<br>'+esc(x.addr):''}`);m.on('click',()=>openListing(i))});
+  const ranked=listings.filter(x=>x.score!=null),fit=ranked.filter(x=>x.inFilter!==false).sort((a,b)=>b.score-a.score);
+  $('#topOnlyRow').hidden=!ranked.length;const n=+$('#topN').value,show=n?fit.slice(0,n):fit;
+  $('#topCount').textContent=ranked.length?`${fit.length} of ${listings.length} on the map match your acres and price. `:'';
+  $('#top').innerHTML=show.map(x=>{const i=listings.indexOf(x);return`<li tabindex="0" data-i="${i}"><span class="pill ${x.score<55?'bad':x.score<75?'md':''}">${x.score}</span><span><b>${x.acres?x.acres.toFixed(1)+' ac':'? ac'}${x.price?' · $'+Math.round(x.price).toLocaleString():''}</b>${x.price&&x.acres?' <span class="hint">($'+Math.round(x.price/x.acres).toLocaleString()+'/ac)</span>':''}<br>${esc(x.addr||x.ll.map(v=>v.toFixed(4)).join(', '))}${x.status&&x.status!=='Active'&&x.status!=='Listed'?' <b>('+esc(x.status.toLowerCase())+')</b>':''}</span><small>${approx(x)?'<span class="badge warnb">approximate spot</span>':''}${hasBadges(hasOf(x)).map(b=>`<span class="badge">${esc(b)}</span>`).join('')}${esc(why(x))}</small></li>`}).join('')+(ranked.length&&!fit.length?'<li class="hint">None of the listings in this radius match your acres and price. They are all still on the map as faded pins; widen the acreage range to rank them here.</li>':'');
 }
-$('#topOnly').onchange=drawListings;
+$('#topN').onchange=drawListings;
 $('#top').onclick=e=>{const li=e.target.closest('li[data-i]');if(li)openListing(+li.dataset.i)};
 $('#top').onkeydown=e=>{if(e.key==='Enter')$('#top').onclick(e)};
 function openListing(i){const x=listings[i];setPlot(x.poly||lotSquare(x));if(x.parcel)showParcel(x.parcel);curHas=hasOf(x);const h=curHas;
@@ -640,19 +643,19 @@ $('#lstMsg').addEventListener('change',e=>{const f=e.target.closest('#lHas');if(
   curHas=hasOf(x);x.score=finalScore(x);drawListings();if(plot)run()});
 async function rankList(list,label){
   if(!ctr&&!list.length)return;
-  const a=ACRES[+$('#aMin').value],b=ACRES[+$('#aMax').value],mp=+$('#maxP').value||0,r=(+$('#rad').value)*1609.34;
-  let L2=list.filter(x=>x.ll&&(!x.acres||(x.acres>=a-.01&&x.acres<=b+.01))&&(!mp||!x.price||x.price<=mp)&&(!ctr||map.distance(ctr.ll,x.ll)<=r+50));
-  const skipped=list.length-L2.length;
+  const a=ACRES[+$('#aMin').value],b=ACRES[+$('#aMax').value],mp=+$('#maxP').value||0,r=(+$('#rad').value)*1609.34,mi=+$('#rad').value;
+  const L2=list.filter(x=>x.ll&&(!ctr||map.distance(ctr.ll,x.ll)<=r+50));
+  L2.forEach(x=>x.inFilter=(!x.acres||(x.acres>=a-.01&&x.acres<=b+.01))&&(!mp||!x.price||x.price<=mp));
   if(ctr)L2.sort((p,q)=>map.distance(ctr.ll,p.ll)-map.distance(ctr.ll,q.ll));
   const extra=L2.length>150?L2.length-150:0;const scr=L2.slice(0,150);
   listings=L2;drawListings();
-  if(!scr.length){lmsg(`No listings in that range${label?' from '+esc(label):''}. Try a wider radius or acreage range.`);$('#top').innerHTML='';return}
+  if(!scr.length){lmsg(`No listings within ${ctr?mi+' miles':'range'}${label?' from '+esc(label):''}. Try a wider radius.<br>${askLink(!searchedHere())}`);$('#top').innerHTML='';return}
   if(ctr)map.fitBounds(L.latLngBounds(scr.map(x=>x.ll)).extend(ctr.ll),{padding:[40,40],maxZoom:14});
   $('#bFind').disabled=true;
   try{await screen(scr,t=>lmsg(esc(t)));}finally{$('#bFind').disabled=false}
   drawListings();
-  const np=scr.filter(x=>x.parcel).length;
-  lmsg(`Ranked ${scr.length} listing${scr.length>1?'s':''}${label?' from '+esc(label):''}.${extra?` ${extra} farther ones are on the map but not ranked; narrow the radius to rank them.`:''}${skipped?` ${skipped} outside your filters were left out.`:''}${np?` ${np} matched to the real county parcel boundary; the rest are screened as a square of the listed acreage around the pin.`:' Each is screened as a square of the listed acreage around its pin.'} Click one for the full check.<br>${askLink(!searchedHere())}`,'good');
+  const np=scr.filter(x=>x.parcel).length,nf=L2.filter(x=>x.inFilter).length,n=+$('#topN').value;
+  lmsg(`Found ${L2.length} listing${L2.length>1?'s':''}${ctr?' within '+mi+' miles':''}${label?' from '+esc(label):''}, and every one is pinned on the map. ${nf} match your ${a}–${b} acres${mp?' and price':''}; ${n&&nf>n?`the best ${n} of those are`:'those are'} listed below. Faded pins are outside your acres or price, and you can still click them.${extra?` ${extra} farther ones are pinned but not scored; narrow the radius to score them.`:''}${np?` ${np} are outlined on their real county parcel.`:''} Click any pin, outline or row for the full check.<br>${askLink(!searchedHere())}`,'good');
 }
 $('#bFind').onclick=async()=>{
   if(!ctr){const c=map.getCenter();setCenter([c.lat,c.lng],'the map center')}
