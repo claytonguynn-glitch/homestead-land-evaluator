@@ -286,7 +286,8 @@ $('#search').addEventListener('submit',async e=>{
     if(!c.length){showHits([],()=>{});return}
     // same-name towns: prefer the one nearest the listings you're working with
     const near=store.get('lpe-mine',[]).concat(found).filter(x=>x.ll);
-    if(near.length&&c.length>1){const cy=near.reduce((a,x)=>a+x.ll[0],0)/near.length,cx=near.reduce((a,x)=>a+x.ll[1],0)/near.length,d=x=>Math.hypot(x.location.x-cx,x.location.y-cy);
+    areas.forEach(r=>near.push({ll:[r.lat,r.lon]}));
+    if(near.length&&c.length>1){const d=x=>Math.min(...near.map(n=>Math.hypot(x.location.x-n.ll[1],x.location.y-n.ll[0])));
       const b=c.reduce((a,x)=>d(x)<d(a)?x:a);if(d(b)<.5&&c.indexOf(b)>0)c=[b].concat(c.filter(x=>x!==b))}
     goTo(c[0]);
     const alts=c.filter((x,i)=>i&&c.slice(0,i).every(y=>Math.hypot(x.location.x-y.location.x,x.location.y-y.location.y)>.05));
